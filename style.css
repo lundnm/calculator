@@ -1,0 +1,91 @@
+/* Calculator (r5): one screen, positioned by app.js from the viewport.
+   Look from kit/px.css; everything under .calc with calc-* ids (HUD-ready).
+   Additive display: black is see-through, bright pixel lines only. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; inline-size: 100%; block-size: 100%; background: #000; }
+body { overflow: hidden; color: var(--px-fg); }
+.calc { position: relative; inline-size: 100%; block-size: 100%; overflow: hidden; }
+
+/* ---- Display: expression, then the answer (the biggest text). */
+.calc-display {
+  position: absolute;
+  inset-inline: clamp(18px, 4.5vmin, 30px);
+  inset-block-start: clamp(14px, 3.4vmin, 24px);
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  text-align: end;
+}
+.calc-display p { margin: 0; max-inline-size: 100%; white-space: nowrap; overflow: hidden; }
+.calc-expr { font-size: var(--px-fs-s); color: var(--px-gray); min-block-size: 1.3em; direction: rtl; unicode-bidi: plaintext; text-overflow: ellipsis; }
+.calc-answer { font-size: var(--px-fs-xl); line-height: 1.1; color: var(--px-white); }
+.calc-answer.is-l { font-size: var(--px-fs-l); }
+.calc-answer.is-m { font-size: var(--px-fs-m); }
+.calc-answer.is-msg { font-size: var(--px-fs-m); color: var(--px-amber); }
+.calc-note { font-size: var(--px-fs-s); color: var(--px-amber); min-block-size: 1.3em; }
+
+/* ---- Elastic band canvas (behind everything, never hit-tested). */
+.calc-band { position: absolute; inset: 0; z-index: 0; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* ---- The arch: 13 pixel circles. Not controls (twist or fallback drives them). */
+.calc-arch { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.calc-item {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inline-size: var(--d);
+  block-size: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  font-size: var(--px-fs-m);
+  color: var(--px-white);
+  border-radius: 50%;
+  box-shadow: 0 0 0 var(--px-bw) var(--px-gray) inset;
+}
+.calc-item.is-home { box-shadow: 0 0 0 var(--px-bw) var(--px-glass) inset; }
+/* Highlighted: bigger, yellow ring outside and inside, bright fill (shape, not just color). */
+.calc-item.is-sel {
+  transform: scale(1.35);
+  color: #000;
+  background: var(--px-yellow);
+  box-shadow: 0 0 0 var(--px-bw) var(--px-white) inset, 0 0 0 calc(var(--px-bw) * 1.5) var(--px-yellow);
+  z-index: 2;
+}
+.calc-item.is-home.is-sel { background: transparent; color: var(--px-white); }
+/* The last entered item keeps a dot under it until the next entry. */
+.calc-item.is-last::after {
+  content: "";
+  position: absolute;
+  inset-block-end: calc(var(--px-bw) * -3);
+  inline-size: calc(var(--px-bw) * 2);
+  block-size: calc(var(--px-bw) * 2);
+  background: var(--px-green);
+}
+.calc-item.is-last { box-shadow: 0 0 0 var(--px-bw) var(--px-green) inset; }
+.calc-item.is-sel.is-last { box-shadow: 0 0 0 var(--px-bw) var(--px-white) inset, 0 0 0 calc(var(--px-bw) * 1.5) var(--px-yellow); }
+
+/* HOME as a control (swipe fallback only): an invisible hit box over the HOME
+   circle; focus shows as a ring around it. */
+.calc-home {
+  position: absolute;
+  z-index: 3;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  outline: none;
+}
+.calc-home:focus { outline: var(--px-bw) solid var(--px-focus); outline-offset: calc(var(--px-bw) * 2); }
+
+/* ---- Operator block, inside the arch's curve. */
+.calc-ops {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 2.4vmin, 16px);
+}
+.calc-op { margin: 0; min-inline-size: 0; min-block-size: 0; padding: 0; font-size: var(--px-fs-m); color: var(--px-yellow); }
+.calc-eq { color: var(--px-green); }
+.calc-clr { color: var(--px-pink); }
