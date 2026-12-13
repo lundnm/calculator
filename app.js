@@ -20,7 +20,14 @@
 
 const APP = 'calculator';
 const ITEMS = { '-6': '4', '-5': '3', '-4': '2', '-3': '1', '-2': '0', '-1': '⌫', '0': '', '1': '.', '2': '5', '3': '6', '4': '7', '5': '8', '6': '9' };
-const STEP_DEG = 15, MAX_STEP = 6;
+const STEP_DEG = 15, MAX_STEP = 6;  // Q4/Q4b: ~15° of turn per arch item
+const MAX_DEG = STEP_DEG * MAX_STEP; // the dial's accumulator is clamped here (no wind-up past the ends)
+const SMOOTH = 0.4;                // low-pass per reading (~40 ms time constant at ~50 readings/s)
+const HYST_DEG = 4.5;              // hysteresis: cross a boundary by this much before the item changes
+const SPIKE_DEG = 30;              // a single reading jumping more than this (or 600°/s) is a spike
+const SPIKE_DPS = 600;
+const REANCHOR_DEG = 10;           // two consecutive "spikes" that agree = a real jump: re-anchor, add nothing
+const RELEASE_MS = 150;            // AC-3: a keyup followed by a keydown within this is the same pinch
 const TAP_MS = 300;
 const DISCARD = 10;               // first readings after start() are unreliable (fusion + wrist mirror settle)
 const SNAP_MS = 260;
@@ -58,7 +65,7 @@ function wrapAngle(a) { const x = (a + Math.PI) % (2 * Math.PI); return (x < 0 ?
 export function mount(root) {
   const $ = (id) => root.querySelector(`#${id}`);
   const arch = $('calc-arch'), band = $('calc-band'), homeBtn = $('calc-home'), ops = $('calc-ops');
-  const answerEl = $('calc-answer'), exprEl = $('calc-expr'), noteEl = $('calc-note'), dbgEl = $('calc-debug');
+  const answerEl = $('calc-answer'), exprEl = $('calc-expr'), noteEl = $('calc-note'), dbg1 = $('calc-debug1'), dbg2 = $('calc-debug2');
   const bctx = band.getContext('2d');
   const d = root.dataset;
 
@@ -138,7 +145,7 @@ export function mount(root) {
     bctx.clearRect(0, 0, band.width, band.height);
     let s = null;
     if (snap) { const p = Math.min(1, (performance.now() - snap.t0) / SNAP_MS); s = snap.from * (1 - (1 - (1 - p) ** 3)); }   // ease-out, no overshoot
-    else if (pinch) s = sel;
+    else if (pinch) s = pinch.pos;                    // glides with the smoothed dial, not per step
     if (s === null || Math.abs(s) < 0.01) return;
     const a = pos(0), b = pos(s);
     const ax = a.x / 3, ay = a.y / 3, bx = b.x / 3, by = b.y / 3;
@@ -152,6 +159,8 @@ export function mount(root) {
         bctx.fillRect(x - (w >> 1), y - (w >> 1), w, w);
       }
     }
+    bctx.fillStyle = '#fff1e8';                       // the selector at the band's tip
+    bctx.fillRect(Math.round(bx) - 2, Math.round(by) - 2, 5, 5);
   }
   function loop() {
     raf = 0;
@@ -197,8 +206,8 @@ export function mount(root) {
   }
   ops.addEventListener('click', (e) => { const b = e.target.closest('[data-op]'); if (b) pressOp(b.dataset.op); });
 
-  function springBack() {
-    const from = sel;
+  function springBack(fromPos) {
+    const from = fromPos ?? sel;
     sel = 0;
     if (from !== 0) { snap = { from, t0: performance.now() }; d.animating = 'true'; if (!raf) raf = requestAnimationFrame(loop); }
     renderArch();
@@ -210,14 +219,23 @@ export function mount(root) {
   // held pinch reaches the page and whether the band streams.
   let sensorState = 'none';   // none | pending | settling | on | quiet | retry N | denied | error | hidden | sim
   let rateCount = 0, rateT0 = performance.now(), rate = 0, liveRoll = null;
-  let keyInfo = 'KEY -', downAt = 0, dbgT = 0;
+  let keyLog = [], keyT = 0, dbgT = 0;
+  function logKey(k) {                                 // last 4 Enter events with ms since the previous one
+    const now = performance.now();
+    keyLog.push(`${k}${keyT ? Math.min(9999, Math.round(now - keyT)) : 0}`);
+    keyT = now;
+    if (keyLog.length > 4) keyLog.shift();
+    renderDebug(true);
+  }
   function renderDebug(force) {
     const now = performance.now();
     if (!force && now - dbgT < 250) return;           // at most 4 updates/s
     dbgT = now;
     const r = liveRoll === null ? '--' : `${liveRoll >= 0 ? '+' : ''}${Math.round(liveRoll)}`;
-    dbgEl.textContent = `${sensorState.toUpperCase()} ${rate}/S R${r} ${keyInfo}`;   // e.g. "ON 50/S R+12 DN-UP 845MS"
-    d.sensor = sensorState; d.rate = String(rate); d.keys = keyInfo;
+    const keys = keyLog.length ? keyLog.join(' ') : 'KEY -';
+    dbg1.textContent = `${sensorState.toUpperCase()} ${rate}/S R${r}${pinch && pinch.spikes ? ` SP${pinch.spikes}` : ''}`;   // "ON 50/S R+12"
+    dbg2.textContent = `${keys} >${why}`;             // "D0 U420 D60 U900 >REL 8"
+    d.sensor = sensorState; d.rate = String(rate); d.keys = keys; d.why = why;
   }
   function setState(st) { sensorState = st; renderDebug(true); }
 
@@ -247,12 +265,7 @@ export function mount(root) {
     armSilence();
     if (pinch) {
       pinch.gotReading = true;
-      if (pinch.ref === null) { pinch.ref = angle; liveRoll = 0; renderDebug(); return; }
-      const roll = wrapAngle(angle - pinch.ref) * 180 / Math.PI;
-      liveRoll = roll;
-      const step = Math.max(-MAX_STEP, Math.min(MAX_STEP, Math.round(roll / STEP_DEG)));
-      d.roll = roll.toFixed(1);
-      if (step !== sel) { sel = step; pinch.maxStep = Math.max(pinch.maxStep, Math.abs(step)); renderArch(); draw(); }
+      dial(angle, now);
     } else {
       liveRoll = wrapAngle(angle) * 180 / Math.PI;    // shown for diagnosis only; moves nothing (AC-2)
     }
@@ -289,55 +302,112 @@ export function mount(root) {
     retryTimer = setTimeout(() => { stopSensor(); startSensor(); }, wait);
   }
 
+  // ---------------------------------------------------------------- the dial (AC-2, r6.2)
+  // Relative and accumulating: each accepted reading adds its delta to an
+  // accumulator clamped at ±MAX_DEG, so over-turning past an end costs
+  // nothing to undo. A single-reading spike is dropped; the accumulator is
+  // low-passed; the item changes only past a boundary plus HYST_DEG.
+  function dial(angle, now) {
+    const p = pinch;
+    if (p.prev === null) { p.prev = angle; p.prevT = now; liveRoll = 0; renderDebug(); return; }
+    const delta = wrapAngle(angle - p.prev) * 180 / Math.PI;
+    const dt = Math.max(0, now - p.prevT) / 1000;
+    if (Math.abs(delta) > Math.max(SPIKE_DEG, SPIKE_DPS * dt)) {
+      // Spike. If the previous reading was a spike too and this one agrees with
+      // it, the stream really jumped (a gap): re-anchor there, add nothing.
+      if (p.spike !== null && Math.abs(wrapAngle(angle - p.spike) * 180 / Math.PI) < REANCHOR_DEG) { p.prev = angle; p.prevT = now; p.spike = null; }
+      else p.spike = angle;
+      p.spikes++;
+      renderDebug();
+      return;
+    }
+    p.spike = null; p.prev = angle; p.prevT = now;
+    p.acc = Math.max(-MAX_DEG, Math.min(MAX_DEG, p.acc + delta));
+    p.smooth += SMOOTH * (p.acc - p.smooth);
+    p.pos = p.smooth / STEP_DEG;
+    liveRoll = p.smooth; d.roll = p.smooth.toFixed(1);
+    // Hysteresis: leave item `sel` only once past its boundary by HYST_DEG.
+    let step = sel;
+    while (step < MAX_STEP && p.smooth > (step + 0.5) * STEP_DEG + HYST_DEG) step++;
+    while (step > -MAX_STEP && p.smooth < (step - 0.5) * STEP_DEG - HYST_DEG) step--;
+    if (step !== sel) { sel = step; p.maxStep = Math.max(p.maxStep, Math.abs(step)); renderArch(); }
+    draw();
+    renderDebug();
+  }
+
   // ---------------------------------------------------------------- pinch = Enter held (twist mode)
   function pinchStart() {
     if (mode !== 'twist' || pinch) return;
     if (snap) { snap = null; }
-    // Reference from the live stream (no per-pinch discard). If the latest
-    // reading is stale, the first reading during the pinch becomes the reference.
-    const fresh = latest && performance.now() - latest.t < 300;
-    pinch = { t0: performance.now(), ref: fresh ? latest.angle : null, maxStep: 0, gotReading: false, swipeSel: document.activeElement === homeBtn ? sel : 0 };
+    // Start from the live stream (no per-pinch discard). If the latest
+    // reading is stale, the first reading during the pinch is the start.
+    const now = performance.now();
+    const fresh = latest && now - latest.t < 300;
+    pinch = { t0: now, upT: 0, prev: fresh ? latest.angle : null, prevT: now, acc: 0, smooth: 0, pos: 0, spike: null, spikes: 0,
+      maxStep: 0, gotReading: false, swipeSel: document.activeElement === homeBtn ? sel : 0 };
     sel = 0; liveRoll = fresh ? 0 : liveRoll;
     d.pinch = '1';
     renderArch(); draw();
   }
+  // The pinch truly ended. Only this enters (never a timer on the hold, never
+  // the selector stopping). `upT` is when the (final) keyup arrived.
   function pinchEnd() {
     if (!pinch) return;
+    clearTimeout(releaseTimer); releaseTimer = 0;
     const p = pinch;
     pinch = null;
-    d.pinch = '0';
-    const dur = performance.now() - p.t0;
+    d.pinch = '0'; d.releasing = '0';
+    const dur = (p.upT || performance.now()) - p.t0;
     if (dur < TAP_MS && p.maxStep === 0) {             // AC-3: a tap presses the focused key, never a twist entry
       sel = 0;
       const f = document.activeElement;
-      if (f === homeBtn) { sel = p.swipeSel; if (sel !== 0) enter(sel); springBack(); return; }   // AC-4: swipe path on the arch
+      if (f === homeBtn) { sel = p.swipeSel; why = sel !== 0 ? `TAP ${ITEMS[sel]}` : 'TAP HOME'; if (sel !== 0) enter(sel); springBack(); renderDebug(true); return; }   // AC-4: swipe path on the arch
       renderArch(); draw();
-      if (f && f.dataset && f.dataset.op && ops.contains(f)) pressOp(f.dataset.op);
+      if (f && f.dataset && f.dataset.op && ops.contains(f)) { why = `TAP ${f.dataset.op}`; pressOp(f.dataset.op); }
+      renderDebug(true);
       return;
     }
     if (readingSource === 'real' && !p.gotReading && dur >= 400 && ++strikes >= 3) { setState('quiet'); toFallback(); }
     if (p.gotReading) strikes = 0;
-    if (sel !== 0) enter(sel);
-    springBack();
+    why = sel !== 0 ? `REL ${ITEMS[sel]}` : 'REL HOME';
+    if (sel !== 0) { entries++; enter(sel); }
+    d.entries = String(entries);
+    springBack(p.pos || sel);
+    renderDebug(true);
   }
-  // Keys. Robust to the device sending keydown and keyup back to back at
-  // release (no real hold): that is a tap (< 300 ms, no roll), so it presses
-  // the focused key exactly once; the debug line shows the gap in ms.
+  // Keys (AC-3). keydown starts a pinch; e.repeat and duplicate keydowns
+  // during a pinch are ignored. keyup only arms a short release window: a
+  // keydown inside RELEASE_MS continues the same pinch; otherwise the pinch
+  // ends when the window closes. A keyup with no pinch does nothing.
+  let releaseTimer = 0, why = '-', entries = 0;
+  const isEnter = (e) => e.key === 'Enter' || e.code === 'NumpadEnter';
+  function keyDown(repeat) {
+    if (repeat) return;
+    if (pinch && releaseTimer) { clearTimeout(releaseTimer); releaseTimer = 0; pinch.upT = 0; d.releasing = '0'; pinch.rejoins = (pinch.rejoins || 0) + 1; return; }   // same pinch
+    pinchStart();
+  }
+  function keyUp() {
+    if (!pinch) return;
+    pinch.upT = performance.now();
+    clearTimeout(releaseTimer);
+    d.releasing = '1';
+    releaseTimer = setTimeout(pinchEnd, RELEASE_MS);
+  }
   root.ownerDocument.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    if (!e.repeat) { downAt = performance.now(); keyInfo = 'DN'; renderDebug(true); }
+    if (!isEnter(e)) return;
+    logKey(e.repeat ? 'R' : 'D');
     if (mode !== 'twist' || !root.contains(document.activeElement) && document.activeElement !== document.body) return;
     e.preventDefault();                                // pressed on release, only if it was a tap
-    if (!e.repeat) pinchStart();
+    keyDown(e.repeat);
   });
   root.ownerDocument.addEventListener('keyup', (e) => {
-    if (e.key !== 'Enter') return;
-    keyInfo = downAt ? `DN-UP ${Math.round(performance.now() - downAt)}MS` : 'UP ONLY';
-    downAt = 0; renderDebug(true);
+    if (!isEnter(e)) return;
+    logKey('U');
     if (mode !== 'twist') return;
     e.preventDefault();
-    pinchEnd();
+    keyUp();
   });
+  addEventListener('blur', () => { if (pinch) { clearTimeout(releaseTimer); releaseTimer = 0; pinch = null; d.pinch = '0'; d.releasing = '0'; sel = 0; why = 'BLUR'; renderArch(); draw(); renderDebug(true); } });
 
   // ---------------------------------------------------------------- the arch by swipes (AC-4, AC-6): every mode
   function toFallback() {
@@ -397,24 +467,41 @@ export function mount(root) {
 
   // ---------------------------------------------------------------- test hook (simulated wrist)
   const q0 = (deg) => { const h = (deg * Math.PI / 180) / 2; return [0, Math.sin(h), 0, Math.cos(h)]; };
+  // Readings are fed through the real onReading path. roll() glides there in
+  // 3° readings (a real turn), then holds still so the low-pass settles.
+  let simDeg = 0;
+  const feed = (deg) => { simDeg = deg; onReading(q0(deg)); };
   const sim = {
     // Simulates the one start(): settling readings (garbage, discarded) then a live stream at 0°.
-    enable() { stopSensor(); sensor = null; order = 'xyzw'; toTwist('sim'); sensorState = 'sim'; settle = DISCARD; gotAny = false; for (let i = 0; i < DISCARD; i++) onReading(q0(170)); onReading(q0(0)); renderDebug(true); return true; },
+    enable() { stopSensor(); sensor = null; order = 'xyzw'; toTwist('sim'); sensorState = 'sim'; settle = DISCARD; gotAny = false; for (let i = 0; i < DISCARD; i++) onReading(q0(170)); feed(0); renderDebug(true); return true; },
     fallback() { toFallback(); return true; },
     // A live reading with no pinch (moves nothing), e.g. to test AC-2's "roll without a pinch".
-    stream(deg) { onReading(q0(deg)); return d.sel; },
-    pinchStart() { onReading(q0(0)); pinchStart(); return true; },
-    roll(deg) { onReading(q0(deg)); return d.sel; },
-    pinchEnd() { pinchEnd(); return true; },
+    stream(deg) { feed(deg); return d.sel; },
+    // Pinch at the wrist's current angle 0° (re-zeroes the sim wrist).
+    pinchStart() { feed(0); keyDown(false); return true; },
+    // Turn the wrist smoothly to `deg` (absolute sim wrist angle), then hold still.
+    roll(deg) {
+      const n = Math.max(1, Math.ceil(Math.abs(deg - simDeg) / 3)), from = simDeg;
+      for (let i = 1; i <= n; i++) feed(from + ((deg - from) * i) / n);
+      for (let i = 0; i < 12; i++) feed(deg);
+      return d.sel;
+    },
+    // One raw reading, no glide and no settling (noise and spike checks).
+    raw(deg) { onReading(q0(deg)); return d.sel; },
+    // Key events through the real key logic: down() = Enter keydown, up() = keyup (arms the release window).
+    down() { logKey('D'); if (!pinch) feed(0); keyDown(false); return d.pinch; },   // a new pinch re-zeroes the sim wrist; a rejoin keeps it
+    up() { logKey('U'); keyUp(); return d.releasing; },
+    // Immediate true end of the pinch (as if the release window had closed).
+    pinchEnd() { if (pinch && !pinch.upT) pinch.upT = performance.now(); pinchEnd(); return true; },
     hold(deg, ms = 400) { return new Promise((ok) => { sim.pinchStart(); sim.roll(deg); setTimeout(() => { sim.pinchEnd(); ok(d.expr); }, ms); }); },
-    state() { return { mode, sensor: sensorState, rate, roll: liveRoll, keys: keyInfo, pinch: !!pinch, sel }; },
+    state() { return { mode, sensor: sensorState, rate, roll: liveRoll, keys: keyLog.join(' '), why, entries, pinch: !!pinch, releasing: !!releaseTimer, sel, pos: pinch ? pinch.pos : 0 }; },
   };
   if (root.ownerDocument.defaultView) root.ownerDocument.defaultView.__calcSim = sim;
 
   // ---------------------------------------------------------------- start
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (pinch) { pinch = null; d.pinch = '0'; }
+      if (pinch) { clearTimeout(releaseTimer); releaseTimer = 0; pinch = null; d.pinch = '0'; d.releasing = '0'; }
       if (sensor) { stopSensor(); setState('hidden'); }   // the only stop() (AC-7, battery)
       snap = null; sel = 0; if (raf) cancelAnimationFrame(raf); raf = 0; draw(); renderArch(); d.animating = 'false';
     } else if (sensor && !denied) { retries = 0; startSensor(); }   // restart on visible

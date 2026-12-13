@@ -9,8 +9,8 @@
   <title>Calculator</title>
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="preload" href="kit/px-font-bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="kit/px.css?v=3">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="kit/px.css?v=4">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <!-- One screen. Top: the display. Below: the arch of 13 positions
@@ -35,8 +35,8 @@
       <button type="button" class="px-btn calc-op calc-clr" id="calc-clr" data-op="C" aria-label="clear">C</button>
     </div>
     <!-- AC-13: temporary device-test debug line, removed before Gate C. -->
-    <p id="calc-debug" class="calc-debug" aria-hidden="true"></p>
+    <div class="calc-debug" aria-hidden="true"><p id="calc-debug1"></p><p id="calc-debug2"></p></div>
   </main>
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>

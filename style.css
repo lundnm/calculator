@@ -99,9 +99,8 @@ body { overflow: hidden; color: var(--px-fg); }
   z-index: 1;
   pointer-events: none;
   text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  font-size: 20px;
-  line-height: 1.1;
+  font-size: 18px;
+  line-height: 1;
   color: var(--px-glass);
 }
+.calc-debug p { margin: 0; white-space: nowrap; overflow: hidden; }
