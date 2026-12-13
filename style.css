@@ -64,7 +64,7 @@ body { overflow: hidden; color: var(--px-fg); }
 .calc-item.is-last { box-shadow: 0 0 0 var(--px-bw) var(--px-green) inset; }
 .calc-item.is-sel.is-last { box-shadow: 0 0 0 var(--px-bw) var(--px-white) inset, 0 0 0 calc(var(--px-bw) * 1.5) var(--px-yellow); }
 
-/* HOME as a control (swipe fallback only): an invisible hit box over the HOME
+/* HOME as a control (the swipe path onto the arch, every mode): an invisible hit box over the HOME
    circle; focus shows as a ring around it. */
 .calc-home {
   position: absolute;
@@ -89,3 +89,19 @@ body { overflow: hidden; color: var(--px-fg); }
 .calc-op { margin: 0; min-inline-size: 0; min-block-size: 0; padding: 0; font-size: var(--px-fs-m); color: var(--px-yellow); }
 .calc-eq { color: var(--px-green); }
 .calc-clr { color: var(--px-pink); }
+
+/* ---- AC-13 temporary debug line (removed before Gate C): bottom strip, under the arch, small but bright. */
+.calc-debug {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 2px;
+  margin: 0;
+  z-index: 1;
+  pointer-events: none;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--px-glass);
+}

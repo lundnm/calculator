@@ -1,18 +1,19 @@
-// Calculator for Meta Ray-Ban Display (brief r5: the twist arch).
+// Calculator for Meta Ray-Ban Display (brief r6.1: the twist arch, v3).
 //
 // Arch, left to right: 4 3 2 1 0 ⌫ HOME . 5 6 7 8 9 (steps -6..+6, HOME = 0).
 // - Pinch and hold: the selector starts at HOME; wrist roll (Neural Band
-//   RelativeOrientationSensor 'emg-wrist', roll about the forearm axis +Y,
-//   offset from a reference captured at pinch start after discarding the first
-//   readings) moves it one step per 15°, clamped at ±6. An elastic band
+//   RelativeOrientationSensor 'emg-wrist', started ONCE while visible and
+//   stopped only when hidden; roll about the forearm axis +Y, offset from the
+//   live reading at pinch start) moves it one step per 15°, clamped at ±6. An elastic band
 //   stretches from HOME to the selection. Release enters the item (nothing at
 //   HOME) and the selector snaps straight back to HOME (no overshoot: owner,
 //   Gate A). The last entered item keeps a mark.
 // - A quick pinch tap (< 300 ms, no roll step) presses the focused operator.
 //   Swipes move focus among the operators (native spatial navigation).
-// - No twist (no sensor, denied, silent): "TWIST UNAVAILABLE", and the arch
-//   works by swipes through the HOME button (up onto it, left/right step,
-//   tap enters, down returns).
+// - Swipes reach the arch in every mode through the HOME button (up onto it,
+//   left/right step, tap enters, down returns). No twist (no sensor, denied,
+//   silent): "TWIST UNAVAILABLE" once; NotReadableError retries with backoff.
+// - A temporary debug line (AC-13) shows sensor state, readings/s, roll, keys.
 // - Draws only during a pinch or the snap; no network, no storage.
 //
 // Test hook (the twin can't twist): window.__calcSim, see BUILD_NOTES.md.
@@ -21,7 +22,7 @@ const APP = 'calculator';
 const ITEMS = { '-6': '4', '-5': '3', '-4': '2', '-3': '1', '-2': '0', '-1': '⌫', '0': '', '1': '.', '2': '5', '3': '6', '4': '7', '5': '8', '6': '9' };
 const STEP_DEG = 15, MAX_STEP = 6;
 const TAP_MS = 300;
-const DISCARD = 3;                // first readings after start() are unreliable
+const DISCARD = 10;               // first readings after start() are unreliable (fusion + wrist mirror settle)
 const SNAP_MS = 260;
 const SILENCE_MS = 7000;          // backstop, longer than the platform's ~5 s NotReadableError
 const FOREARM_AXIS = [0, 1, 0];
@@ -57,7 +58,7 @@ function wrapAngle(a) { const x = (a + Math.PI) % (2 * Math.PI); return (x < 0 ?
 export function mount(root) {
   const $ = (id) => root.querySelector(`#${id}`);
   const arch = $('calc-arch'), band = $('calc-band'), homeBtn = $('calc-home'), ops = $('calc-ops');
-  const answerEl = $('calc-answer'), exprEl = $('calc-expr'), noteEl = $('calc-note');
+  const answerEl = $('calc-answer'), exprEl = $('calc-expr'), noteEl = $('calc-note'), dbgEl = $('calc-debug');
   const bctx = band.getContext('2d');
   const d = root.dataset;
 
@@ -67,7 +68,7 @@ export function mount(root) {
   let mode = 'pending';       // 'twist' | 'swipe' (fallback) | 'pending'
   let sel = 0;                // highlighted step, -6..6
   let lastStep = null;        // last entered step (the mark)
-  let pinch = null;           // { t0, ref, n, maxStep, gotReading }
+  let pinch = null;           // { t0, ref, maxStep, gotReading, swipeSel }
   let snap = null;            // { from, t0 }
   let raf = 0;
   let geom = null;
@@ -127,7 +128,7 @@ export function mount(root) {
   }
   function renderArch() {
     for (let k = -MAX_STEP; k <= MAX_STEP; k++) {
-      items[k].classList.toggle('is-sel', k === sel && (pinch !== null || mode === 'swipe' && document.activeElement === homeBtn));
+      items[k].classList.toggle('is-sel', k === sel && (pinch !== null || document.activeElement === homeBtn));
       items[k].classList.toggle('is-last', k === lastStep);
     }
     d.sel = String(sel); d.last = lastStep === null ? '' : ITEMS[lastStep];
@@ -203,93 +204,166 @@ export function mount(root) {
     renderArch();
   }
 
-  // ---------------------------------------------------------------- twist mode: pinch = Enter held
+  // ---------------------------------------------------------------- AC-13 debug line (temporary, removed before Gate C)
+  // Shows: sensor state, readings/s, live roll (deg), and Enter keydown/keyup
+  // arrival with the ms between them, so the device test tells us whether a
+  // held pinch reaches the page and whether the band streams.
+  let sensorState = 'none';   // none | pending | settling | on | quiet | retry N | denied | error | hidden | sim
+  let rateCount = 0, rateT0 = performance.now(), rate = 0, liveRoll = null;
+  let keyInfo = 'KEY -', downAt = 0, dbgT = 0;
+  function renderDebug(force) {
+    const now = performance.now();
+    if (!force && now - dbgT < 250) return;           // at most 4 updates/s
+    dbgT = now;
+    const r = liveRoll === null ? '--' : `${liveRoll >= 0 ? '+' : ''}${Math.round(liveRoll)}`;
+    dbgEl.textContent = `${sensorState.toUpperCase()} ${rate}/S R${r} ${keyInfo}`;   // e.g. "ON 50/S R+12 DN-UP 845MS"
+    d.sensor = sensorState; d.rate = String(rate); d.keys = keyInfo;
+  }
+  function setState(st) { sensorState = st; renderDebug(true); }
+
+  // ---------------------------------------------------------------- wrist stream (AC-7)
+  // ONE sensor, start()ed once when visible, stop()ped only when hidden.
+  // The stream is always alive while visible (so the band streams
+  // continuously), but roll only matters while a pinch is held.
+  let settle = 0;             // readings left to discard after start()
+  let latest = null;          // { angle, t } from the live stream (settled readings only)
+  let gotAny = false;         // any settled reading since the last start()
+  let retries = 0, retryTimer = 0;
   function onReading(rawQ) {
-    if (!pinch) return;
-    pinch.gotReading = true;
-    clearTimeout(silenceTimer);
-    pinch.n++;
-    if (pinch.n <= DISCARD) return;                   // let the band's fusion settle
+    rateCount++;
+    const now = performance.now();
+    if (now - rateT0 >= 1000) { rate = Math.round(rateCount * 1000 / (now - rateT0)); rateCount = 0; rateT0 = now; }
+    if (settle > 0) { settle--; if (sensorState !== 'sim') setState('settle'); return; }   // fusion / wrist mirror settling
     const q = toW3C(rawQ, order);
     if (!q) return;
     const angle = twistAngle(q);
-    if (pinch.ref === null) { pinch.ref = angle; return; }
-    const roll = wrapAngle(angle - pinch.ref) * 180 / Math.PI;
-    const step = Math.max(-MAX_STEP, Math.min(MAX_STEP, Math.round(roll / STEP_DEG)));
-    d.roll = roll.toFixed(1);
-    if (step !== sel) { sel = step; pinch.maxStep = Math.max(pinch.maxStep, Math.abs(step)); renderArch(); draw(); }
+    latest = { angle, t: now };
+    if (!gotAny) {
+      gotAny = true; retries = 0;
+      clearTimeout(silenceTimer);
+      if (readingSource === 'real') { setState('on'); if (mode === 'swipe' && !denied) toTwist('real'); }
+    }
+    if (readingSource === 'real' && sensorState !== 'on') sensorState = 'on';
+    armSilence();
+    if (pinch) {
+      pinch.gotReading = true;
+      if (pinch.ref === null) { pinch.ref = angle; liveRoll = 0; renderDebug(); return; }
+      const roll = wrapAngle(angle - pinch.ref) * 180 / Math.PI;
+      liveRoll = roll;
+      const step = Math.max(-MAX_STEP, Math.min(MAX_STEP, Math.round(roll / STEP_DEG)));
+      d.roll = roll.toFixed(1);
+      if (step !== sel) { sel = step; pinch.maxStep = Math.max(pinch.maxStep, Math.abs(step)); renderArch(); draw(); }
+    } else {
+      liveRoll = wrapAngle(angle) * 180 / Math.PI;    // shown for diagnosis only; moves nothing (AC-2)
+    }
+    renderDebug();
   }
+  // Silence backstop: longer than the platform's ~5 s NotReadableError.
+  // Silent from start() -> no stream -> fallback + retry. Silent later while
+  // idle is only shown as QUIET (the band may have dropped to pinch-only).
+  function armSilence() {
+    clearTimeout(silenceTimer);
+    if (readingSource !== 'real' || document.hidden) return;
+    silenceTimer = setTimeout(() => {
+      if (!gotAny) { setState('quiet'); toFallback(); scheduleRetry(); }
+      else { setState('quiet'); }
+    }, SILENCE_MS);
+  }
+  let denied = false;
+  function startSensor() {
+    if (!sensor || document.hidden || denied) return;
+    clearTimeout(retryTimer);
+    settle = DISCARD; latest = null; gotAny = false;
+    try { sensor.start(); setState('pending'); armSilence(); }
+    catch { setState('error'); toFallback(); scheduleRetry(); }
+  }
+  function stopSensor() {
+    clearTimeout(silenceTimer); clearTimeout(retryTimer);
+    try { sensor && sensor.stop(); } catch { /* already stopped */ }
+  }
+  function scheduleRetry() {                           // NotReadableError: retry with backoff (1, 2, 4, 8, 16, 30 s)
+    if (denied || !sensor || document.hidden) return;
+    clearTimeout(retryTimer);
+    const wait = Math.min(30000, 1000 * 2 ** retries++);
+    setState(`retry ${retries}`);
+    retryTimer = setTimeout(() => { stopSensor(); startSensor(); }, wait);
+  }
+
+  // ---------------------------------------------------------------- pinch = Enter held (twist mode)
   function pinchStart() {
     if (mode !== 'twist' || pinch) return;
     if (snap) { snap = null; }
-    pinch = { t0: performance.now(), ref: null, n: 0, maxStep: 0, gotReading: false };
-    sel = 0;
+    // Reference from the live stream (no per-pinch discard). If the latest
+    // reading is stale, the first reading during the pinch becomes the reference.
+    const fresh = latest && performance.now() - latest.t < 300;
+    pinch = { t0: performance.now(), ref: fresh ? latest.angle : null, maxStep: 0, gotReading: false, swipeSel: document.activeElement === homeBtn ? sel : 0 };
+    sel = 0; liveRoll = fresh ? 0 : liveRoll;
     d.pinch = '1';
     renderArch(); draw();
-    if (readingSource === 'real' && sensor) {
-      try { sensor.start(); } catch { toFallback(); return; }
-      clearTimeout(silenceTimer);
-      silenceTimer = setTimeout(() => { if (pinch && !pinch.gotReading) toFallback(); }, SILENCE_MS);
-    }
   }
   function pinchEnd() {
     if (!pinch) return;
     const p = pinch;
     pinch = null;
     d.pinch = '0';
-    clearTimeout(silenceTimer);
-    if (readingSource === 'real' && sensor) { try { sensor.stop(); } catch { /* already stopped */ } }
     const dur = performance.now() - p.t0;
-    if (dur < TAP_MS && p.maxStep === 0) {             // AC-3: a tap presses the focused operator, never the arch
-      sel = 0; renderArch(); draw();
+    if (dur < TAP_MS && p.maxStep === 0) {             // AC-3: a tap presses the focused key, never a twist entry
+      sel = 0;
       const f = document.activeElement;
+      if (f === homeBtn) { sel = p.swipeSel; if (sel !== 0) enter(sel); springBack(); return; }   // AC-4: swipe path on the arch
+      renderArch(); draw();
       if (f && f.dataset && f.dataset.op && ops.contains(f)) pressOp(f.dataset.op);
       return;
     }
-    if (readingSource === 'real' && !p.gotReading && dur >= 400 && ++strikes >= 3) toFallback();
+    if (readingSource === 'real' && !p.gotReading && dur >= 400 && ++strikes >= 3) { setState('quiet'); toFallback(); }
     if (p.gotReading) strikes = 0;
     if (sel !== 0) enter(sel);
     springBack();
   }
+  // Keys. Robust to the device sending keydown and keyup back to back at
+  // release (no real hold): that is a tap (< 300 ms, no roll), so it presses
+  // the focused key exactly once; the debug line shows the gap in ms.
   root.ownerDocument.addEventListener('keydown', (e) => {
-    if (mode !== 'twist' || e.key !== 'Enter' || !root.contains(document.activeElement) && document.activeElement !== document.body) return;
-    e.preventDefault();                                // the operator is pressed on release, only if it was a tap
+    if (e.key !== 'Enter') return;
+    if (!e.repeat) { downAt = performance.now(); keyInfo = 'DN'; renderDebug(true); }
+    if (mode !== 'twist' || !root.contains(document.activeElement) && document.activeElement !== document.body) return;
+    e.preventDefault();                                // pressed on release, only if it was a tap
     if (!e.repeat) pinchStart();
   });
   root.ownerDocument.addEventListener('keyup', (e) => {
-    if (mode !== 'twist' || e.key !== 'Enter') return;
+    if (e.key !== 'Enter') return;
+    keyInfo = downAt ? `DN-UP ${Math.round(performance.now() - downAt)}MS` : 'UP ONLY';
+    downAt = 0; renderDebug(true);
+    if (mode !== 'twist') return;
     e.preventDefault();
     pinchEnd();
   });
 
-  // ---------------------------------------------------------------- fallback: swipes on HOME
+  // ---------------------------------------------------------------- the arch by swipes (AC-4, AC-6): every mode
   function toFallback() {
+    if (pinch) { pinch = null; d.pinch = '0'; sel = 0; draw(); }
     if (mode === 'swipe') return;
     mode = 'swipe';
     d.mode = 'swipe';
-    if (pinch) { pinch = null; d.pinch = '0'; sel = 0; draw(); }
-    try { sensor && sensor.stop(); } catch { /* ignore */ }
-    noteEl.textContent = 'TWIST UNAVAILABLE';
-    homeBtn.tabIndex = 0;
+    if (!noted) { noteEl.textContent = 'TWIST UNAVAILABLE'; noted = true; }
     renderArch();
   }
+  let noted = false;
   homeBtn.addEventListener('keydown', (e) => {
-    if (mode !== 'swipe') return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (pinch) { e.preventDefault(); return; }
       e.preventDefault();
       sel = Math.max(-MAX_STEP, Math.min(MAX_STEP, sel + (e.key === 'ArrowRight' ? 1 : -1)));
       renderArch(); draw();
     }
   });
-  homeBtn.addEventListener('click', () => { if (mode !== 'swipe') return; if (sel !== 0) enter(sel); springBack(); });
-  homeBtn.addEventListener('blur', () => { if (mode === 'swipe') { sel = 0; renderArch(); draw(); } });
+  homeBtn.addEventListener('click', () => { if (mode === 'twist') return; if (sel !== 0) enter(sel); springBack(); });
+  homeBtn.addEventListener('blur', () => { if (!pinch) { sel = 0; renderArch(); draw(); } });
   homeBtn.addEventListener('focus', () => renderArch());
 
   function toTwist(source) {
     mode = 'twist'; readingSource = source; d.mode = source === 'sim' ? 'sim' : 'twist';
     noteEl.textContent = '';
-    homeBtn.tabIndex = -1;
-    if (document.activeElement === homeBtn) $('calc-eq').focus({ preventScroll: true });
     renderArch();
   }
 
@@ -301,36 +375,52 @@ export function mount(root) {
       order = RO.__imuQuatOrder === 'wxyz' ? 'wxyz' : 'xyzw';
       sensor = new RO({ sensorId: 'emg-wrist' });
       sensor.addEventListener('reading', () => onReading(sensor.quaternion));
-      sensor.addEventListener('error', () => toFallback());   // NotAllowedError / NotReadableError
+      sensor.addEventListener('error', (e) => {
+        const name = e && e.error && e.error.name;
+        toFallback();
+        if (name === 'NotAllowedError') { denied = true; stopSensor(); setState('denied'); }
+        else { setState('error'); scheduleRetry(); }   // NotReadableError: band not worn / cannot start
+      });
       toTwist('real');
+      startSensor();                                   // the one start() (AC-7)
       return true;
     } catch { return false; }
   }
   let polls = 0;
+  setState('pending');
   (function detect() {
     if (mode !== 'pending') return;
     if (setupSensor()) return;
-    if (++polls >= 8) { toFallback(); return; }          // the marker arrives a few hundred ms after load
+    if (++polls >= 8) { setState('none'); toFallback(); return; }   // the marker arrives a few hundred ms after load
     setTimeout(detect, 200);
   })();
 
   // ---------------------------------------------------------------- test hook (simulated wrist)
+  const q0 = (deg) => { const h = (deg * Math.PI / 180) / 2; return [0, Math.sin(h), 0, Math.cos(h)]; };
   const sim = {
-    enable() { try { sensor && sensor.stop(); } catch { /* */ } sensor = null; order = 'xyzw'; toTwist('sim'); return true; },
+    // Simulates the one start(): settling readings (garbage, discarded) then a live stream at 0°.
+    enable() { stopSensor(); sensor = null; order = 'xyzw'; toTwist('sim'); sensorState = 'sim'; settle = DISCARD; gotAny = false; for (let i = 0; i < DISCARD; i++) onReading(q0(170)); onReading(q0(0)); renderDebug(true); return true; },
     fallback() { toFallback(); return true; },
-    pinchStart() { pinchStart(); for (let i = 0; i <= DISCARD; i++) onReading([0, 0, 0, 1]); return true; },
-    roll(deg) { const h = (deg * Math.PI / 180) / 2; onReading([0, Math.sin(h), 0, Math.cos(h)]); return d.sel; },
+    // A live reading with no pinch (moves nothing), e.g. to test AC-2's "roll without a pinch".
+    stream(deg) { onReading(q0(deg)); return d.sel; },
+    pinchStart() { onReading(q0(0)); pinchStart(); return true; },
+    roll(deg) { onReading(q0(deg)); return d.sel; },
     pinchEnd() { pinchEnd(); return true; },
     hold(deg, ms = 400) { return new Promise((ok) => { sim.pinchStart(); sim.roll(deg); setTimeout(() => { sim.pinchEnd(); ok(d.expr); }, ms); }); },
+    state() { return { mode, sensor: sensorState, rate, roll: liveRoll, keys: keyInfo, pinch: !!pinch, sel }; },
   };
   if (root.ownerDocument.defaultView) root.ownerDocument.defaultView.__calcSim = sim;
 
   // ---------------------------------------------------------------- start
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (pinch) { pinch = null; d.pinch = '0'; try { sensor && sensor.stop(); } catch { /* */ } } snap = null; sel = 0; if (raf) cancelAnimationFrame(raf); raf = 0; draw(); renderArch(); d.animating = 'false'; }
+    if (document.hidden) {
+      if (pinch) { pinch = null; d.pinch = '0'; }
+      if (sensor) { stopSensor(); setState('hidden'); }   // the only stop() (AC-7, battery)
+      snap = null; sel = 0; if (raf) cancelAnimationFrame(raf); raf = 0; draw(); renderArch(); d.animating = 'false';
+    } else if (sensor && !denied) { retries = 0; startSensor(); }   // restart on visible
   });
   try { new ResizeObserver(layout).observe(root); } catch { addEventListener('resize', layout); }
-  d.mode = 'pending'; d.pinch = '0'; d.animating = 'false'; d.sel = '0'; d.last = '';
+  d.mode = mode === 'twist' && readingSource === 'sim' ? 'sim' : mode; d.pinch = '0'; d.animating = 'false'; d.sel = '0'; d.last = '';
   layout();
   renderDisplay();
   renderArch();

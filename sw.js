@@ -6,7 +6,7 @@
 const PREFIX = 'calculator-';
 // Bump on every deploy that changes a precached file; activation deletes
 // older calculator- caches.
-const CACHE = `${PREFIX}v2`;
+const CACHE = `${PREFIX}v3`;
 const SHELL = [
   './',
   './style.css',
