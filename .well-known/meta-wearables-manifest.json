@@ -1,9 +1,9 @@
 {
   "version": 1,
   "name": "Calculator",
-  "description": "Say the math, see the answer: quick sums, unit conversions and restaurant tips in 8-bit.",
+  "description": "A TI-84-style calculator: swipe to a key, pinch to press it.",
   "appearance": {
-    "theme_color": "#00E436",
+    "theme_color": "#6CB8FF",
     "icon": {
       "src": "../icon.png",
       "type": "monochrome"

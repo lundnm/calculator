@@ -1,9 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" shape-rendering="crispEdges">
-  <!-- Monochrome app glyph (white on transparent): an 8-bit calculator.
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Monochrome app glyph (white on transparent): a TI-84-style calculator.
        The glasses tint it with theme_color. -->
+  <g fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="round">
+    <rect x="52" y="20" width="152" height="216" rx="26"/>
+    <rect x="76" y="46" width="104" height="48" rx="10"/>
+  </g>
   <g fill="#fff">
-    <path d="M56 24h144v16H56zM56 216h144v16H56zM40 40h16v176H40zM200 40h16v176h-16z"/>
-    <path d="M72 56h112v40H72z"/>
-    <path d="M72 112h24v24H72zM116 112h24v24h-24zM160 112h24v24h-24zM72 152h24v24H72zM116 152h24v24h-24zM160 152h24v64h-24zM72 192h68v24H72z"/>
+    <rect x="76" y="114" width="26" height="22" rx="7"/><rect x="115" y="114" width="26" height="22" rx="7"/><rect x="154" y="114" width="26" height="22" rx="7"/>
+    <rect x="76" y="150" width="26" height="22" rx="7"/><rect x="115" y="150" width="26" height="22" rx="7"/><rect x="154" y="150" width="26" height="58" rx="7"/>
+    <rect x="76" y="186" width="65" height="22" rx="7"/>
   </g>
 </svg>

@@ -1,106 +1,114 @@
-/* Calculator (r5): one screen, positioned by app.js from the viewport.
-   Look from kit/px.css; everything under .calc with calc-* ids (HUD-ready).
-   Additive display: black is see-through, bright pixel lines only. */
+/* Calculator (r7.1): an inverted TI-84 for the additive display.
+   Black is see-through, so the TI-84's dark keys on a dark body become
+   glowing outlines and labels; the grey-green LCD becomes an outlined,
+   lightly tinted panel with light text. Smooth type, no pixel fonts.
+   Everything is sized from the viewport (600×600 is a check, not a constant). */
+
+:root {
+  --fg: #ffffff;
+  --num-line: rgba(255, 255, 255, 0.42);
+  --num-fill: rgba(255, 255, 255, 0.06);
+  --op: #6cb8ff;                      /* TI-84 blue: operators and = */
+  --op-line: rgba(108, 184, 255, 0.75);
+  --op-fill: rgba(108, 184, 255, 0.12);
+  --fn: #ffd54a;                      /* yellow: CLR and DEL (the TI-84's 2nd/CLEAR accent) */
+  --fn-line: rgba(255, 213, 74, 0.75);
+  --fn-fill: rgba(255, 213, 74, 0.1);
+  --lcd: #b9dca0;                     /* pale grey-green LCD */
+  --lcd-line: #a9d18e;                /* solid grey-green bezel line */
+  --lcd-fill: rgba(150, 200, 120, 0.17); /* faint green glass tint, never a bright fill */
+  --lcd-text: #eef7e2;
+  --err: #ffb38a;
+  --focus: #ffffff;
+
+  --pad: clamp(14px, 3.4vmin, 24px);
+  --gap: clamp(7px, 1.7vmin, 12px);
+  --radius: clamp(10px, 2.4vmin, 16px);
+  --t-key: clamp(22px, 4.8vmin, 32px);
+  --t-hist: clamp(18px, 3.2vmin, 21px);
+  --t-expr: clamp(20px, 4.2vmin, 27px);
+  --t-ans: clamp(34px, 7.6vmin, 48px);
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; inline-size: 100%; block-size: 100%; background: #000; }
-body { overflow: hidden; color: var(--px-fg); }
-.calc { position: relative; inline-size: 100%; block-size: 100%; overflow: hidden; }
+body {
+  overflow: hidden;
+  color: var(--fg);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
 
-/* ---- Display: expression, then the answer (the biggest text). */
-.calc-display {
-  position: absolute;
-  inset-inline: clamp(18px, 4.5vmin, 30px);
-  inset-block-start: clamp(14px, 3.4vmin, 24px);
+.calc {
   display: grid;
-  justify-items: end;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--gap);
+  inline-size: 100%;
+  block-size: 100%;
+  padding: var(--pad);
+}
+
+/* ---- Readout: the LCD panel. */
+.calc-lcd {
+  display: grid;
   gap: 2px;
-  text-align: end;
+  padding: clamp(6px, 1.4vmin, 10px) clamp(10px, 2.4vmin, 16px);
+  border: 3px solid var(--lcd-line);
+  border-radius: var(--radius);
+  background: var(--lcd-fill);
+  box-shadow: inset 0 0 0 2px rgba(150, 200, 120, 0.18);
+  color: var(--lcd-text);
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
 }
-.calc-display p { margin: 0; max-inline-size: 100%; white-space: nowrap; overflow: hidden; }
-.calc-expr { font-size: var(--px-fs-s); color: var(--px-gray); min-block-size: 1.3em; direction: rtl; unicode-bidi: plaintext; text-overflow: ellipsis; }
-.calc-answer { font-size: var(--px-fs-xl); line-height: 1.1; color: var(--px-white); }
-.calc-answer.is-l { font-size: var(--px-fs-l); }
-.calc-answer.is-m { font-size: var(--px-fs-m); }
-.calc-answer.is-msg { font-size: var(--px-fs-m); color: var(--px-amber); }
-.calc-note { font-size: var(--px-fs-s); color: var(--px-amber); min-block-size: 1.3em; }
+.calc-lcd p { margin: 0; min-inline-size: 0; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+.calc-hist { font-size: var(--t-hist); color: var(--lcd); text-align: end; min-block-size: 1.2em; }
+/* Expression: left-aligned; when it's too long, the tail (what you just typed) stays in view. */
+.calc-expr { display: flex; justify-content: flex-start; font-size: var(--t-expr); min-block-size: 1.2em; }
+.calc-expr.is-long { justify-content: flex-end; }
+.calc-expr span { flex: none; }
+.calc-answer { font-size: var(--t-ans); font-weight: 600; text-align: end; line-height: 1.1; min-block-size: 1.1em; }
+.calc-answer.is-s { font-size: calc(var(--t-ans) * 0.72); }
+.calc-answer.is-err { font-size: var(--t-expr); color: var(--err); font-weight: 700; letter-spacing: 0.02em; }
 
-/* ---- Elastic band canvas (behind everything, never hit-tested). */
-.calc-band { position: absolute; inset: 0; z-index: 0; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; }
-
-/* ---- The arch: 13 pixel circles. Not controls (twist or fallback drives them). */
-.calc-arch { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
-.calc-item {
-  position: absolute;
+/* ---- Keypad: the 5-column TI-84 grid; 0 and = are wide in the last row. */
+.calc-keys {
   display: grid;
-  place-items: center;
-  inline-size: var(--d);
-  block-size: var(--d);
-  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
-  font-size: var(--px-fs-m);
-  color: var(--px-white);
-  border-radius: 50%;
-  box-shadow: 0 0 0 var(--px-bw) var(--px-gray) inset;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  gap: var(--gap);
+  min-block-size: 0;
 }
-.calc-item.is-home { box-shadow: 0 0 0 var(--px-bw) var(--px-glass) inset; }
-/* Highlighted: bigger, yellow ring outside and inside, bright fill (shape, not just color). */
-.calc-item.is-sel {
-  transform: scale(1.35);
-  color: #000;
-  background: var(--px-yellow);
-  box-shadow: 0 0 0 var(--px-bw) var(--px-white) inset, 0 0 0 calc(var(--px-bw) * 1.5) var(--px-yellow);
-  z-index: 2;
-}
-.calc-item.is-home.is-sel { background: transparent; color: var(--px-white); }
-/* The last entered item keeps a dot under it until the next entry. */
-.calc-item.is-last::after {
-  content: "";
-  position: absolute;
-  inset-block-end: calc(var(--px-bw) * -3);
-  inline-size: calc(var(--px-bw) * 2);
-  block-size: calc(var(--px-bw) * 2);
-  background: var(--px-green);
-}
-.calc-item.is-last { box-shadow: 0 0 0 var(--px-bw) var(--px-green) inset; }
-.calc-item.is-sel.is-last { box-shadow: 0 0 0 var(--px-bw) var(--px-white) inset, 0 0 0 calc(var(--px-bw) * 1.5) var(--px-yellow); }
-
-/* HOME as a control (the swipe path onto the arch, every mode): an invisible hit box over the HOME
-   circle; focus shows as a ring around it. */
-.calc-home {
-  position: absolute;
-  z-index: 3;
+.calc-key {
+  margin: 0;
   padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  outline: none;
-}
-.calc-home:focus { outline: var(--px-bw) solid var(--px-focus); outline-offset: calc(var(--px-bw) * 2); }
-
-/* ---- Operator block, inside the arch's curve. */
-.calc-ops {
-  position: absolute;
-  z-index: 3;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(10px, 2.4vmin, 16px);
-}
-.calc-op { margin: 0; min-inline-size: 0; min-block-size: 0; padding: 0; font-size: var(--px-fs-m); color: var(--px-yellow); }
-.calc-eq { color: var(--px-green); }
-.calc-clr { color: var(--px-pink); }
-
-/* ---- AC-13 temporary debug line (removed before Gate C): bottom strip, under the arch, small but bright. */
-.calc-debug {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 2px;
-  margin: 0;
-  z-index: 1;
-  pointer-events: none;
-  text-align: center;
-  font-size: 18px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  border: 2px solid var(--num-line);
+  border-radius: var(--radius);
+  background: var(--num-fill);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--t-key);
+  font-weight: 700;
   line-height: 1;
-  color: var(--px-glass);
+  transition: transform 90ms ease-out, background-color 90ms ease-out;
 }
-.calc-debug p { margin: 0; white-space: nowrap; overflow: hidden; }
+.calc-key.is-op { color: var(--op); border-color: var(--op-line); background: var(--op-fill); font-size: calc(var(--t-key) * 1.12); }
+.calc-key.is-fn { color: var(--fn); border-color: var(--fn-line); background: var(--fn-fill); font-size: calc(var(--t-key) * 0.78); letter-spacing: 0.03em; }
+.calc-key.is-zero { grid-column: 1 / span 3; }
+.calc-key.is-eq { grid-column: 4 / span 2; background: rgba(108, 184, 255, 0.22); }
+
+/* Focus is the cursor: thick white outline, white border and a slight lift
+   (shape and size, not only colour). The outline sits inside the pad, so it
+   stays visible at the display edges. */
+.calc-key:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--focus);
+  transform: scale(1.06);
+  position: relative;
+  z-index: 1;
+}
+/* The press flash: a brief bright fill and a slight press-in. */
+.calc-key.is-pressed { background: rgba(255, 255, 255, 0.55); transform: scale(0.96); }
