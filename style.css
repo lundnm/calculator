@@ -21,17 +21,29 @@
   --err: #ffb38a;
   --focus: #ffffff;
 
-  --pad: clamp(14px, 3.4vmin, 24px);
-  --gap: clamp(7px, 1.7vmin, 12px);
-  --radius: clamp(10px, 2.4vmin, 16px);
-  --t-key: clamp(22px, 4.8vmin, 32px);
-  --t-hist: clamp(18px, 3.2vmin, 21px);
-  --t-expr: clamp(20px, 4.2vmin, 27px);
-  --t-ans: clamp(34px, 7.6vmin, 48px);
+  /* --u is 1% of the display's short side. app.js sets it (and --calc-h)
+     from the measured viewport; 1vmin is the no-JS fallback. Not plain vmin:
+     on the glasses the WebView's layout height can come back near 0, which
+     made vmin, and every height-derived size, collapse (v5 device bug). */
+  --u: var(--calc-u, 1vmin);
+  --pad: clamp(14px, calc(3.4 * var(--u)), 24px);
+  --gap: clamp(7px, calc(1.7 * var(--u)), 12px);
+  --radius: clamp(10px, calc(2.4 * var(--u)), 16px);
+  --t-key: clamp(22px, calc(4.8 * var(--u)), 32px);
+  --t-hist: clamp(18px, calc(3.2 * var(--u)), 21px);
+  --t-expr: clamp(20px, calc(4.2 * var(--u)), 27px);
+  --t-ans: clamp(34px, calc(7.6 * var(--u)), 48px);
+  /* Floor for a key row: a key can never flatten into a line, even if the
+     height the page is given is wrong. Width-based, so it holds when height lies. */
+  --key-min: max(44px, min(9vw, 72px));
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; inline-size: 100%; block-size: 100%; background: #000; }
+/* The app's height: measured by app.js (--calc-h), falling back to 100vh, never
+   only to a chain of percentages that resolves to 0 when the host's height is
+   indefinite. */
+html, body { min-block-size: var(--calc-h, 100vh); }
 body {
   overflow: hidden;
   color: var(--fg);
@@ -44,7 +56,8 @@ body {
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--gap);
   inline-size: 100%;
-  block-size: 100%;
+  block-size: 100vh;
+  block-size: var(--calc-h, 100vh);
   padding: var(--pad);
 }
 
@@ -75,7 +88,7 @@ body {
 .calc-keys {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-template-rows: repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(5, minmax(var(--key-min), 1fr));
   gap: var(--gap);
   min-block-size: 0;
 }
@@ -95,7 +108,7 @@ body {
   transition: transform 90ms ease-out, background-color 90ms ease-out;
 }
 .calc-key.is-op { color: var(--op); border-color: var(--op-line); background: var(--op-fill); font-size: calc(var(--t-key) * 1.12); }
-.calc-key.is-fn { color: var(--fn); border-color: var(--fn-line); background: var(--fn-fill); font-size: calc(var(--t-key) * 0.78); letter-spacing: 0.03em; }
+.calc-key.is-fn { color: var(--fn); border-color: var(--fn-line); background: var(--fn-fill); font-size: max(18px, calc(var(--t-key) * 0.78)); letter-spacing: 0.03em; }
 .calc-key.is-zero { grid-column: 1 / span 3; }
 .calc-key.is-eq { grid-column: 4 / span 2; background: rgba(108, 184, 255, 0.22); }
 

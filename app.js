@@ -184,10 +184,31 @@ export function mount(root) {
   return { root, press };
 }
 
+// ------------------------------------------------------------------ viewport
+// Size the app from the viewport the device actually gives us. On the glasses
+// the WebView's layout height can be ~0 (or arrive late), so `100%`, `vh` and
+// `vmin` all collapsed and the keypad became a thin line (v5 device bug). Take
+// the largest height any API reports; if it's still implausibly short for this
+// width, the display is square (600×600), so use the width.
+export function fitViewport(doc = document) {
+  const w0 = doc.defaultView, de = doc.documentElement, vv = w0.visualViewport;
+  const w = Math.max(w0.innerWidth || 0, de.clientWidth || 0, (vv && vv.width) || 0);
+  let h = Math.max(w0.innerHeight || 0, de.clientHeight || 0, (vv && vv.height) || 0);
+  if (!w) return;
+  if (h < w * 0.6) h = w;                          // collapsed or unknown height: assume the square display
+  de.style.setProperty('--calc-h', `${Math.round(h)}px`);
+  de.style.setProperty('--calc-u', `${(Math.min(w, h) / 100).toFixed(2)}px`);
+}
+
 // ------------------------------------------------------------------ standalone
 const appRoot = document.querySelector(`[data-app="${APP}"]`);
 if (appRoot && !appRoot.dataset.mounted) {
   appRoot.dataset.mounted = 'true';
+  fitViewport();
+  const refit = () => fitViewport();
+  addEventListener('resize', refit);
+  addEventListener('load', refit);
+  try { visualViewport.addEventListener('resize', refit); } catch { /* not available */ }
   mount(appRoot);
   try {
     if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./sw.js').catch(() => {});
