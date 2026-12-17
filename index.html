@@ -3,22 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A TI-84-style calculator for your glasses: swipe to a key, pinch to press it.">
+  <meta name="description" content="Your TI-84, rebuilt in light: swipe and pinch the keys, or just say the math.">
   <meta name="mrbd-web-app-capable" content="yes">
   <meta name="application-name" content="Calculator">
   <title>Calculator</title>
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
-  <!-- One screen: the LCD-style readout on top, the 5-column TI-84 keypad
-       below. Native buttons; the browser's spatial navigation moves focus. -->
+  <!-- One screen: the glass LCD readout (with the SAY chip) on top, the
+       5-column TI-84 keypad below. Native controls; the browser's spatial
+       navigation moves focus. The focus light sits BEHIND everything
+       (z-index 0, pointer-events none), so it never covers a control. -->
   <main id="calc-app" class="calc" data-app="calculator">
-    <div id="calc-lcd" class="calc-lcd" aria-live="polite">
-      <p id="calc-hist" class="calc-hist"></p>
+    <span id="calc-light" class="calc-light" aria-hidden="true"></span>
+
+    <div id="calc-lcd" class="calc-lcd">
+      <span class="calc-fx" aria-hidden="true"><span id="calc-sweep" class="calc-sweep"></span></span>
+      <span id="calc-lcd-err" class="calc-lcd-err" aria-hidden="true"></span>
+      <div class="calc-lcd-top">
+        <p id="calc-hist" class="calc-hist"></p>
+        <!-- SAY: a text field, so selecting it opens the system composer
+             (dictation, handwriting, keyboard). It is always kept empty. -->
+        <input id="calc-say" class="calc-say" type="text" placeholder="SAY" aria-label="Say the math"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
       <p id="calc-expr" class="calc-expr"><span id="calc-expr-text"></span></p>
-      <p id="calc-answer" class="calc-answer">0</p>
+      <p id="calc-answer" class="calc-answer" aria-live="polite">0</p>
     </div>
+
     <div id="calc-keys" class="calc-keys" role="group" aria-label="Keypad">
       <button type="button" class="calc-key is-fn" data-k="CLR" aria-label="clear">CLR</button>
       <button type="button" class="calc-key is-fn" data-k="DEL" aria-label="delete">DEL</button>
@@ -48,6 +61,6 @@
       <button type="button" class="calc-key is-op is-eq" data-k="=" aria-label="equals">=</button>
     </div>
   </main>
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

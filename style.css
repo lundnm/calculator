@@ -1,30 +1,24 @@
-/* Calculator (r7.1): an inverted TI-84 for the additive display.
-   Black is see-through, so the TI-84's dark keys on a dark body become
-   glowing outlines and labels; the grey-green LCD becomes an outlined,
-   lightly tinted panel with light text. Smooth type, no pixel fonts.
-   Everything is sized from the viewport (600×600 is a check, not a constant). */
+/* Calculator v7 (brief r8): the TI-84, rebuilt in light.
+   Same layout, keys and colour roles as the approved inverted TI-84; drawn as
+   light on glass: each key is a luminous edge (brightest along its top), the
+   readout is a glass LCD with HUD corner brackets, one soft focus light glides
+   behind the keys. Black is see-through; no large lit areas.
+   Everything is sized from the measured viewport (600×600 is a check, not a
+   constant). v6's sizing fix (--calc-h, --calc-u, --key-min) is unchanged. */
 
 :root {
   --fg: #ffffff;
-  --num-line: rgba(255, 255, 255, 0.42);
-  --num-fill: rgba(255, 255, 255, 0.06);
   --op: #6cb8ff;                      /* TI-84 blue: operators and = */
-  --op-line: rgba(108, 184, 255, 0.75);
-  --op-fill: rgba(108, 184, 255, 0.12);
-  --fn: #ffd54a;                      /* yellow: CLR and DEL (the TI-84's 2nd/CLEAR accent) */
-  --fn-line: rgba(255, 213, 74, 0.75);
-  --fn-fill: rgba(255, 213, 74, 0.1);
+  --fn: #ffd54a;                      /* yellow: CLR and DEL */
   --lcd: #b9dca0;                     /* pale grey-green LCD */
-  --lcd-line: #a9d18e;                /* solid grey-green bezel line */
-  --lcd-fill: rgba(150, 200, 120, 0.17); /* faint green glass tint, never a bright fill */
+  --lcd-line: #a9d18e;
   --lcd-text: #eef7e2;
   --err: #ffb38a;
   --focus: #ffffff;
 
-  /* --u is 1% of the display's short side. app.js sets it (and --calc-h)
-     from the measured viewport; 1vmin is the no-JS fallback. Not plain vmin:
-     on the glasses the WebView's layout height can come back near 0, which
-     made vmin, and every height-derived size, collapse (v5 device bug). */
+  /* --u is 1% of the display's short side, set by app.js from the measured
+     viewport (1vmin is the no-JS fallback). Not plain vmin: on the glasses the
+     WebView's layout height can come back near 0 (v5 device bug, BUG-1). */
   --u: var(--calc-u, 1vmin);
   --pad: clamp(14px, calc(3.4 * var(--u)), 24px);
   --gap: clamp(7px, calc(1.7 * var(--u)), 12px);
@@ -33,16 +27,13 @@
   --t-hist: clamp(18px, calc(3.2 * var(--u)), 21px);
   --t-expr: clamp(20px, calc(4.2 * var(--u)), 27px);
   --t-ans: clamp(34px, calc(7.6 * var(--u)), 48px);
-  /* Floor for a key row: a key can never flatten into a line, even if the
-     height the page is given is wrong. Width-based, so it holds when height lies. */
+  /* Floor for a key row: width-based, so a key can't flatten into a line even
+     if every height source is wrong. */
   --key-min: max(44px, min(9vw, 72px));
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; inline-size: 100%; block-size: 100%; background: #000; }
-/* The app's height: measured by app.js (--calc-h), falling back to 100vh, never
-   only to a chain of percentages that resolves to 0 when the host's height is
-   indefinite. */
 html, body { min-block-size: var(--calc-h, 100vh); }
 body {
   overflow: hidden;
@@ -52,6 +43,8 @@ body {
 }
 
 .calc {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--gap);
@@ -59,69 +52,234 @@ body {
   block-size: 100vh;
   block-size: var(--calc-h, 100vh);
   padding: var(--pad);
+  /* Keeps the focus light (which spills past edge keys) inside the display, so
+     the page is never wider than the viewport (v7 BUG-1, h-overflow). */
+  overflow: clip;
 }
+/* Collapsed viewport (height reported far below the width; app.js sets the
+   class): let the root scroll, so spatial navigation can bring the next key
+   into view instead of finding nothing below the visible strip (v7 BUG-3). */
+html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
 
-/* ---- Readout: the LCD panel. */
+/* ---- The focus light: one soft halo that glides to whatever has focus.
+   Behind every control (z-index 0) and pointer-events none, so spatial
+   navigation's hit-testing never sees it. Moved with transform only. */
+.calc-light {
+  --c: 255 255 255;
+  position: absolute;
+  left: 0; top: 0;
+  inline-size: 100px; block-size: 100px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(var(--c) / 0.30), rgb(var(--c) / 0.12) 55%, rgb(var(--c) / 0) 100%);
+  opacity: 0;
+  transform-origin: 50px 50px;
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 120ms ease-out;
+  will-change: transform;
+}
+.calc-light.is-instant { transition: none; }
+
+/* ---- Readout: a glass LCD. A lit grey-green frame, brightest along the top,
+   a faint inner glow, LCD scanlines and HUD corner brackets just outside. */
 .calc-lcd {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 2px;
-  padding: clamp(6px, 1.4vmin, 10px) clamp(10px, 2.4vmin, 16px);
-  border: 3px solid var(--lcd-line);
+  padding: clamp(6px, calc(1.4 * var(--u)), 10px) clamp(10px, calc(2.4 * var(--u)), 16px);
+  border: 2px solid rgb(169 209 142 / 0.8);
+  border-top-color: rgb(214 240 192 / 0.95);
   border-radius: var(--radius);
-  background: var(--lcd-fill);
-  box-shadow: inset 0 0 0 2px rgba(150, 200, 120, 0.18);
+  background:
+    repeating-linear-gradient(180deg, rgb(169 209 142 / 0) 0 3px, rgb(169 209 142 / 0.05) 3px 4px),
+    linear-gradient(180deg, rgb(150 200 120 / 0.18), rgb(150 200 120 / 0.06) 55%, rgb(150 200 120 / 0.11));
+  box-shadow:
+    0 0 14px rgb(169 209 142 / 0.32),
+    inset 0 0 18px rgb(169 209 142 / 0.16),
+    inset 0 1px 0 rgb(230 250 212 / 0.45);
   color: var(--lcd-text);
   font-variant-numeric: tabular-nums;
   min-inline-size: 0;
 }
-.calc-lcd p { margin: 0; min-inline-size: 0; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+/* HUD corner brackets, 6px outside the frame. */
+.calc-lcd::before {
+  --k: clamp(12px, calc(3 * var(--u)), 20px);
+  --b: rgb(214 240 192 / 0.9);
+  content: "";
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--b), var(--b)) left top / var(--k) 2px no-repeat,
+    linear-gradient(var(--b), var(--b)) left top / 2px var(--k) no-repeat,
+    linear-gradient(var(--b), var(--b)) right top / var(--k) 2px no-repeat,
+    linear-gradient(var(--b), var(--b)) right top / 2px var(--k) no-repeat,
+    linear-gradient(var(--b), var(--b)) left bottom / var(--k) 2px no-repeat,
+    linear-gradient(var(--b), var(--b)) left bottom / 2px var(--k) no-repeat,
+    linear-gradient(var(--b), var(--b)) right bottom / var(--k) 2px no-repeat,
+    linear-gradient(var(--b), var(--b)) right bottom / 2px var(--k) no-repeat;
+}
+/* The light sweep on "=": clipped to the panel, below the SAY chip. */
+.calc-fx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.calc-sweep {
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  inline-size: 22%;
+  background: linear-gradient(90deg, rgb(220 245 200 / 0), rgb(220 245 200 / 0.28) 50%, rgb(220 245 200 / 0));
+  opacity: 0;
+  transform: translateX(-100%) skewX(-14deg);
+}
+/* The amber error edge: shown for a moment (opacity only). */
+.calc-lcd-err {
+  position: absolute;
+  inset: -2px;
+  border: 3px solid var(--err);
+  border-radius: inherit;
+  box-shadow: 0 0 16px rgb(255 179 138 / 0.6), inset 0 0 12px rgb(255 179 138 / 0.3);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.calc-lcd p { position: relative; margin: 0; min-inline-size: 0; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+.calc-lcd-top {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(8px, calc(1.8 * var(--u)), 12px);
+  min-inline-size: 0;
+}
 .calc-hist { font-size: var(--t-hist); color: var(--lcd); text-align: end; min-block-size: 1.2em; }
-/* Expression: left-aligned; when it's too long, the tail (what you just typed) stays in view. */
+/* Expression: left-aligned; when it's too long, the tail stays in view. */
 .calc-expr { display: flex; justify-content: flex-start; font-size: var(--t-expr); min-block-size: 1.2em; }
 .calc-expr.is-long { justify-content: flex-end; }
 .calc-expr span { flex: none; }
-.calc-answer { font-size: var(--t-ans); font-weight: 600; text-align: end; line-height: 1.1; min-block-size: 1.1em; }
-.calc-answer.is-s { font-size: calc(var(--t-ans) * 0.72); }
-.calc-answer.is-err { font-size: var(--t-expr); color: var(--err); font-weight: 700; letter-spacing: 0.02em; }
+.calc-answer {
+  font-size: var(--t-ans);
+  font-weight: 600;
+  text-align: end;
+  line-height: 1.1;
+  /* A fixed height, so an error or a long answer never makes the keypad jump. */
+  block-size: calc(var(--t-ans) * 1.1);
+  text-shadow: 0 0 14px rgb(185 220 160 / 0.55);
+}
+.calc-answer.is-s { font-size: calc(var(--t-ans) * 0.72); line-height: calc(var(--t-ans) * 1.1); }
+.calc-answer.is-err { font-size: var(--t-expr); color: var(--err); font-weight: 700; letter-spacing: 0.02em; line-height: calc(var(--t-ans) * 1.1); text-shadow: 0 0 12px rgb(255 179 138 / 0.5); }
+.calc-d { display: inline-block; }              /* resolving answer digits */
+
+/* ---- SAY: a pill of light in the readout's top-right corner. A real text
+   field (opens the system composer), kept empty, with a mic glyph. */
+.calc-say {
+  --c: 185 220 160;
+  appearance: none;
+  margin: 0;
+  inline-size: clamp(92px, calc(17 * var(--u)), 118px);
+  block-size: clamp(30px, calc(6 * var(--u)), 36px);
+  padding: 0 clamp(10px, calc(2 * var(--u)), 14px) 0 clamp(30px, calc(6 * var(--u)), 40px);
+  border: 2px solid rgb(var(--c) / 0.7);
+  border-top-color: rgb(225 245 210 / 0.95);
+  border-radius: 999px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dff0cf' stroke-width='2.2' stroke-linecap='round'%3E%3Crect x='8.5' y='2.5' width='7' height='12' rx='3.5'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3.5'/%3E%3C/svg%3E")
+      no-repeat left clamp(10px, calc(2.2 * var(--u)), 14px) center / clamp(16px, calc(3.2 * var(--u)), 20px) auto,
+    linear-gradient(180deg, rgb(var(--c) / 0.2), rgb(var(--c) / 0.06));
+  box-shadow: 0 0 10px rgb(var(--c) / 0.35), inset 0 1px 0 rgb(235 250 222 / 0.5);
+  color: var(--lcd-text);
+  caret-color: transparent;
+  font: inherit;
+  font-size: max(18px, calc(var(--t-hist) * 0.95));
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-align: center;
+  transition: transform 110ms ease-out;
+}
+.calc-say::placeholder { color: #e6f4da; opacity: 1; }
+.calc-say:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--focus);
+  transform: scale(1.06);
+}
 
 /* ---- Keypad: the 5-column TI-84 grid; 0 and = are wide in the last row. */
 .calc-keys {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   grid-template-rows: repeat(5, minmax(var(--key-min), 1fr));
   gap: var(--gap);
   min-block-size: 0;
 }
+/* A key is a glass edge of light: a luminous outline, brightest along its top
+   edge, a faint tint fading down from the top, and a soft outer glow. --c is
+   the key's colour role (white numbers, TI blue operators, yellow CLR/DEL). */
 .calc-key {
+  --c: 255 255 255;
+  --edge: 0.38;
+  position: relative;
   margin: 0;
   padding: 0;
   min-inline-size: 0;
   min-block-size: 0;
-  border: 2px solid var(--num-line);
+  border: 2px solid rgb(var(--c) / var(--edge));
+  border-top-color: rgb(var(--c) / 0.9);
   border-radius: var(--radius);
-  background: var(--num-fill);
-  color: var(--fg);
+  background: linear-gradient(180deg, rgb(var(--c) / 0.13), rgb(var(--c) / 0.02) 60%, rgb(var(--c) / 0.05));
+  box-shadow:
+    0 0 9px rgb(var(--c) / 0.16),
+    inset 0 1px 0 rgb(var(--c) / 0.55),
+    inset 0 -8px 14px -10px rgb(var(--c) / 0.35);
+  color: rgb(var(--c));
   font: inherit;
   font-size: var(--t-key);
   font-weight: 700;
   line-height: 1;
-  transition: transform 90ms ease-out, background-color 90ms ease-out;
+  text-shadow: 0 0 10px rgb(var(--c) / 0.45);
+  transition: transform 110ms cubic-bezier(0.2, 0.8, 0.25, 1);
 }
-.calc-key.is-op { color: var(--op); border-color: var(--op-line); background: var(--op-fill); font-size: calc(var(--t-key) * 1.12); }
-.calc-key.is-fn { color: var(--fn); border-color: var(--fn-line); background: var(--fn-fill); font-size: max(18px, calc(var(--t-key) * 0.78)); letter-spacing: 0.03em; }
+.calc-key.is-op { --c: 108 184 255; --edge: 0.6; font-size: calc(var(--t-key) * 1.12); }
+.calc-key.is-fn { --c: 255 213 74; --edge: 0.6; font-size: max(18px, calc(var(--t-key) * 0.78)); letter-spacing: 0.03em; }
 .calc-key.is-zero { grid-column: 1 / span 3; }
-.calc-key.is-eq { grid-column: 4 / span 2; background: rgba(108, 184, 255, 0.22); }
+.calc-key.is-eq {
+  grid-column: 4 / span 2;
+  background: linear-gradient(180deg, rgb(var(--c) / 0.3), rgb(var(--c) / 0.12) 60%, rgb(var(--c) / 0.18));
+}
 
-/* Focus is the cursor: thick white outline, white border and a slight lift
-   (shape and size, not only colour). The outline sits inside the pad, so it
+/* Focus is the cursor: thick white outline, white edge and a lift (shape and
+   size, not only colour). The outline sits inside the page padding, so it
    stays visible at the display edges. */
 .calc-key:focus {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-color: var(--focus);
   transform: scale(1.06);
-  position: relative;
-  z-index: 1;
+  z-index: 2;
 }
-/* The press flash: a brief bright fill and a slight press-in. */
-.calc-key.is-pressed { background: rgba(255, 255, 255, 0.55); transform: scale(0.96); }
+/* The wide 0 and = keys lift less sideways, so their focus stays clear of the
+   display edge (v7 BUG-2, edge-control). */
+.calc-key.is-zero:focus, .calc-key.is-eq:focus { transform: scale(1.025, 1.06); }
+/* Press: a quick press-in (transform only); the ripple is a child ring. */
+.calc-key.is-pressed { transform: scale(0.95); }
+.calc-ripple {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid rgb(var(--c) / 0.95);
+  border-radius: inherit;
+  box-shadow: 0 0 14px rgb(var(--c) / 0.7), inset 0 0 16px rgb(var(--c) / 0.45);
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calc-light, .calc-key, .calc-say { transition: none; }
+}

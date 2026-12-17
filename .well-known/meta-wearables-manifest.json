@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "Calculator",
-  "description": "A TI-84-style calculator: swipe to a key, pinch to press it.",
+  "description": "Your TI-84, rebuilt in light: swipe and pinch the keys, or just say the math.",
   "appearance": {
     "theme_color": "#6CB8FF",
     "icon": {
