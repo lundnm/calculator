@@ -52,6 +52,7 @@ body {
   block-size: 100vh;
   block-size: var(--calc-h, 100vh);
   padding: var(--pad);
+  padding-block-start: max(var(--pad), var(--sl-room));   /* r9 status line (AC-12) */
   /* Keeps the focus light (which spills past edge keys) inside the display, so
      the page is never wider than the viewport (v7 BUG-1, h-overflow). */
   overflow: clip;
@@ -60,6 +61,14 @@ body {
    class): let the root scroll, so spatial navigation can bring the next key
    into view instead of finding nothing below the visible strip (v7 BUG-3). */
 html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
+
+/* r9 status line (AC-12): the readout's grey-green, smooth, dimmer than it. */
+.sl {
+  --sl-weight: 500;
+  --sl-tracking: 0.08em;
+  --sl-color: rgb(185 220 160 / 0.55);
+  --sl-glow: 0 0 6px rgb(169 209 142 / 0.25);
+}
 
 /* ---- The focus light: one soft halo that glides to whatever has focus.
    Behind every control (z-index 0) and pointer-events none, so spatial
