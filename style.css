@@ -1,6 +1,6 @@
-/* Calculator v7 (brief r8): the TI-84, rebuilt in light.
-   Same layout, keys and colour roles as the approved inverted TI-84; drawn as
-   light on glass: each key is a luminous edge (brightest along its top), the
+/* Calculator v8 (brief r10): a classic calculator, rebuilt in light.
+   Operators down the left beside the digits; colour roles as approved; drawn
+   as light on glass: each key is a luminous edge (brightest along its top), the
    readout is a glass LCD with HUD corner brackets, one soft focus light glides
    behind the keys. Black is see-through; no large lit areas.
    Everything is sized from the measured viewport (600×600 is a check, not a
@@ -8,7 +8,7 @@
 
 :root {
   --fg: #ffffff;
-  --op: #6cb8ff;                      /* TI-84 blue: operators and = */
+  --op: #6cb8ff;                      /* operator blue: operators and = */
   --fn: #ffd54a;                      /* yellow: CLR and DEL */
   --lcd: #b9dca0;                     /* pale grey-green LCD */
   --lcd-line: #a9d18e;
@@ -129,7 +129,7 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
     linear-gradient(var(--b), var(--b)) right bottom / var(--k) 2px no-repeat,
     linear-gradient(var(--b), var(--b)) right bottom / 2px var(--k) no-repeat;
 }
-/* The light sweep on "=": clipped to the panel, below the SAY chip. */
+/* The light sweep on "=": clipped to the panel, below the DICTATE chip. */
 .calc-fx {
   position: absolute;
   inset: 0;
@@ -168,6 +168,8 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
   min-inline-size: 0;
 }
 .calc-hist { font-size: var(--t-hist); color: var(--lcd); text-align: end; min-block-size: 1.2em; }
+/* r10 Dictate hint (AC-13): the same slot, so nothing moves; dimmer than the answer. */
+.calc-hist.is-hint { color: rgb(185 220 160 / 0.85); font-style: italic; padding-inline-end: 10px; }
 /* Expression: left-aligned; when it's too long, the tail stays in view. */
 .calc-expr { display: flex; justify-content: flex-start; font-size: var(--t-expr); min-block-size: 1.2em; }
 .calc-expr.is-long { justify-content: flex-end; }
@@ -185,41 +187,63 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
 .calc-answer.is-err { font-size: var(--t-expr); color: var(--err); font-weight: 700; letter-spacing: 0.02em; line-height: calc(var(--t-ans) * 1.1); text-shadow: 0 0 12px rgb(255 179 138 / 0.5); }
 .calc-d { display: inline-block; }              /* resolving answer digits */
 
-/* ---- SAY: a pill of light in the readout's top-right corner. A real text
-   field (opens the system composer), kept empty, with a mic glyph. */
-.calc-say {
+/* ---- DICTATE (r10): a pill of light in the readout's top-right corner. The
+   wrapper draws the chip, mic glyph and label; the real text field (opens the
+   system composer) sits on top of them, transparent and always empty, and
+   carries the focus outline. The label is behind the field, never over it. */
+.calc-dictate {
   --c: 185 220 160;
-  appearance: none;
-  margin: 0;
-  inline-size: clamp(92px, calc(17 * var(--u)), 118px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: clamp(136px, calc(25 * var(--u)), 164px);
   block-size: clamp(30px, calc(6 * var(--u)), 36px);
-  padding: 0 clamp(10px, calc(2 * var(--u)), 14px) 0 clamp(30px, calc(6 * var(--u)), 40px);
-  border: 2px solid rgb(var(--c) / 0.7);
-  border-top-color: rgb(225 245 210 / 0.95);
+  padding: 0 clamp(8px, calc(1.6 * var(--u)), 12px) 0 clamp(28px, calc(5.6 * var(--u)), 36px);
   border-radius: 999px;
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dff0cf' stroke-width='2.2' stroke-linecap='round'%3E%3Crect x='8.5' y='2.5' width='7' height='12' rx='3.5'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3.5'/%3E%3C/svg%3E")
-      no-repeat left clamp(10px, calc(2.2 * var(--u)), 14px) center / clamp(16px, calc(3.2 * var(--u)), 20px) auto,
+      no-repeat left clamp(9px, calc(1.8 * var(--u)), 12px) center / clamp(16px, calc(3.2 * var(--u)), 20px) auto,
     linear-gradient(180deg, rgb(var(--c) / 0.2), rgb(var(--c) / 0.06));
   box-shadow: 0 0 10px rgb(var(--c) / 0.35), inset 0 1px 0 rgb(235 250 222 / 0.5);
-  color: var(--lcd-text);
-  caret-color: transparent;
-  font: inherit;
-  font-size: max(18px, calc(var(--t-hist) * 0.95));
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-align: center;
   transition: transform 110ms ease-out;
 }
-.calc-say::placeholder { color: #e6f4da; opacity: 1; }
-.calc-say:focus {
+.calc-dictate-label {
+  color: #e6f4da;
+  font-size: max(18px, calc(var(--t-hist) * 0.95));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.calc-dictate-field {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 2px solid rgb(var(--c) / 0.7);
+  border-top-color: rgb(225 245 210 / 0.95);
+  border-radius: inherit;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font: inherit;
+  font-size: 18px;
+}
+.calc-dictate-field::placeholder { color: transparent; opacity: 0; }
+.calc-dictate-field:focus {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-color: var(--focus);
-  transform: scale(1.06);
 }
+.calc-dictate:focus-within { transform: scale(1.06); }
 
-/* ---- Keypad: the 5-column TI-84 grid; 0 and = are wide in the last row. */
+/* ---- Keypad (r10): 5 columns, operators = + − × ÷ down the left beside the
+   digits; CLR, DEL and 0 are two columns wide. */
 .calc-keys {
   position: relative;
   z-index: 1;
@@ -231,7 +255,7 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
 }
 /* A key is a glass edge of light: a luminous outline, brightest along its top
    edge, a faint tint fading down from the top, and a soft outer glow. --c is
-   the key's colour role (white numbers, TI blue operators, yellow CLR/DEL). */
+   the key's colour role (white numbers, blue operators, yellow CLR/DEL). */
 .calc-key {
   --c: 255 255 255;
   --edge: 0.38;
@@ -258,9 +282,8 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
 }
 .calc-key.is-op { --c: 108 184 255; --edge: 0.6; font-size: calc(var(--t-key) * 1.12); }
 .calc-key.is-fn { --c: 255 213 74; --edge: 0.6; font-size: max(18px, calc(var(--t-key) * 0.78)); letter-spacing: 0.03em; }
-.calc-key.is-zero { grid-column: 1 / span 3; }
+.calc-key.is-wide { grid-column: span 2; }
 .calc-key.is-eq {
-  grid-column: 4 / span 2;
   background: linear-gradient(180deg, rgb(var(--c) / 0.3), rgb(var(--c) / 0.12) 60%, rgb(var(--c) / 0.18));
 }
 
@@ -274,9 +297,9 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
   transform: scale(1.06);
   z-index: 2;
 }
-/* The wide 0 and = keys lift less sideways, so their focus stays clear of the
-   display edge (v7 BUG-2, edge-control). */
-.calc-key.is-zero:focus, .calc-key.is-eq:focus { transform: scale(1.025, 1.06); }
+/* The wide keys (CLR, DEL, 0) lift less sideways, so their focus stays clear
+   of the display edge (v7 BUG-2, edge-control). */
+.calc-key.is-wide:focus { transform: scale(1.03, 1.06); }
 /* Press: a quick press-in (transform only); the ripple is a child ring. */
 .calc-key.is-pressed { transform: scale(0.95); }
 .calc-ripple {
@@ -290,5 +313,5 @@ html.calc-collapsed { overflow-x: hidden; overflow-y: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .calc-light, .calc-key, .calc-say { transition: none; }
+  .calc-light, .calc-key, .calc-dictate { transition: none; }
 }

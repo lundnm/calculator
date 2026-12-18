@@ -1,9 +1,11 @@
-// Calculator v7 for Meta Ray-Ban Display (brief r8): the TI-84, rebuilt in
-// light, plus spoken math. Native buttons in a 5-column grid; the browser's
-// spatial navigation moves focus and Enter (pinch) presses the focused key.
-// TI-84 math: precedence, parentheses (auto-closed on =), implied
+// Calculator v8 for Meta Ray-Ban Display (brief r10): a classic calculator,
+// rebuilt in light, plus dictated math. Native buttons in a 5-column grid with
+// the operators down the left; the browser's spatial navigation moves focus
+// and Enter (pinch) presses the focused key.
+// Classic handheld math: precedence, parentheses (auto-closed on =), implied
 // multiplication, (−) negation, % (÷100), Ans continuation, SYNTAX ERROR.
-// SAY is a text field: the system composer's committed text is parsed into
+// DICTATE is a text field: the system composer's committed text (spoken or
+// written) is parsed into
 // the same keypad expression and evaluated. All motion is one-shot (Web
 // Animations / CSS transitions on transform and opacity); nothing runs while
 // idle. No sensors, no network, no storage, no microphone API.
@@ -63,7 +65,7 @@ export function evaluate(src, ans = 0) {
     function factor() {
       if (peek() === '⁻') { i++; return -factor(); }
       let v = primary();
-      while (peek() === '%') { i++; v /= 100; }              // TI-84 %: the number before it ÷ 100
+      while (peek() === '%') { i++; v /= 100; }              // %: the number before it ÷ 100
       return v;
     }
     function primary() {
@@ -109,7 +111,7 @@ export function showExpr(src) {
 // ------------------------------------------------------------------ spoken math
 // Turns what the system composer committed (dictation, handwriting or the
 // keyboard) into a keypad expression: the same characters the keys type, so
-// the same TI-84 maths applies. Returns the expression, or null if any word
+// the same keypad maths applies. Returns the expression, or null if any word
 // isn't understood. How the glasses' dictation writes numbers ("twelve" or
 // "12", "%" or "percent") isn't documented, so both are accepted.
 const SMALL = {
@@ -225,6 +227,7 @@ export function parseSpoken(text) {
 
 // ------------------------------------------------------------------ app
 const MISS = "DIDN'T CATCH THAT";
+const HINT = 'Speak or write 9 plus 10';
 const RESOLVE_MS = 170;      // each answer digit's roll-in; the last starts by 120 ms, so ≤ 290 ms in all
 const SWEEP_MS = 320;
 const RIPPLE_MS = 360;
@@ -232,7 +235,7 @@ const RIPPLE_MS = 360;
 export function mount(root) {
   const $ = (id) => root.querySelector(`#${id}`);
   const keys = $('calc-keys'), histEl = $('calc-hist'), exprBox = $('calc-expr'), exprEl = $('calc-expr-text'), ansEl = $('calc-answer');
-  const lcd = $('calc-lcd'), sweep = $('calc-sweep'), errEdge = $('calc-lcd-err'), light = $('calc-light'), say = $('calc-say');
+  const lcd = $('calc-lcd'), sweep = $('calc-sweep'), errEdge = $('calc-lcd-err'), light = $('calc-light'), dictate = $('calc-dictate');
   const d = root.dataset;
   const win = root.ownerDocument.defaultView;
   const reduce = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -240,10 +243,11 @@ export function mount(root) {
 
   let src = '';          // the expression being typed
   let shown = null;      // after "=": { src, value } or { src, error }; after a miss: { heard, error, restore }
-  let ans = 0;           // TI-84 Ans
+  let ans = 0;           // Ans, the last answer
   let hist = '';         // one previous calculation, "expr = result"
   let lastDone = null;   // the latest finished calculation, moved to `hist` when a new one starts
   let fx = '';           // a one-shot effect for the next render: 'resolve' | 'error'
+  let hinting = false;   // DICTATE has focus: the hint takes the history line (AC-13)
 
   // ---- effects: all one-shot, transform and opacity only; nothing runs while idle.
   function setAnswer(text, roll) {
@@ -290,7 +294,7 @@ export function mount(root) {
 
   // ---- the focus light: glides to the focused control, measured from the real layout.
   function placeLight(el, instant) {
-    if (!el || !root.contains(el) || !(el.matches('.calc-key') || el === say)) { light.style.opacity = '0'; return; }
+    if (!el || !root.contains(el) || !(el.matches('.calc-key') || el === dictate)) { light.style.opacity = '0'; return; }
     const rr = root.getBoundingClientRect(), er = el.getBoundingClientRect();
     const cx = er.left + er.width / 2 - rr.left, cy = er.top + er.height / 2 - rr.top;
     const w = el.offsetWidth * 1.55, h = el.offsetHeight * 1.75;
@@ -305,7 +309,9 @@ export function mount(root) {
 
   function render() {
     const err = shown && shown.error;
-    histEl.textContent = hist;
+    histEl.textContent = hinting ? HINT : hist;
+    histEl.classList.toggle('is-hint', hinting);
+    d.hint = hinting ? 'on' : '';
     if (shown && shown.heard) {
       exprEl.textContent = `“${shown.heard}”`;
       exprBox.classList.remove('is-long');
@@ -362,7 +368,7 @@ export function mount(root) {
       return render();
     }
     if (src.length >= MAX_LEN) return;
-    if (!src && (BIN.includes(k) || k === '%')) src = 'A';   // TI-84: an operator on an empty line uses Ans
+    if (!src && (BIN.includes(k) || k === '%')) src = 'A';   // an operator on an empty line uses Ans
     if (k === '.') {                               // one point per number
       const num = src.match(/[0-9.]*$/)[0];
       if (num.includes('.')) return;
@@ -371,7 +377,7 @@ export function mount(root) {
     render();
   }
 
-  // Say the math: the composer's committed text, evaluated as if "=" was pressed.
+  // Dictate the math: the composer's committed text, evaluated as if "=" was pressed.
   function hear(text) {
     const heard = String(text).replace(/\s+/g, ' ').trim();
     if (!heard) return;
@@ -381,10 +387,10 @@ export function mount(root) {
     if (!parsed || (check.error && check.error !== DIV0)) {
       shown = { heard, error: MISS, restore: { src, shown } };
       fx = 'error';
-      d.say = 'miss';
+      d.dictate = 'miss';
       return render();
     }
-    d.say = 'ok';
+    d.dictate = 'ok';
     if (shown) startNew(false);
     src = parsed;
     press('=');
@@ -402,17 +408,17 @@ export function mount(root) {
   // The composer commits through input and change. Take it on change; if a
   // runtime only sends input, take it once the text has settled. Either way
   // the field is emptied, so arrow keys leave it straight away (an empty
-  // field has no caret to move) and focus stays on SAY.
-  let sayTimer = 0;
+  // field has no caret to move) and focus stays on DICTATE.
+  let dictTimer = 0;
   const takeSpeech = () => {
-    clearTimeout(sayTimer);
-    const text = say.value;
+    clearTimeout(dictTimer);
+    const text = dictate.value;
     if (!text) return;
-    say.value = '';
+    dictate.value = '';
     hear(text);
   };
-  say.addEventListener('change', takeSpeech);
-  say.addEventListener('input', () => { clearTimeout(sayTimer); sayTimer = setTimeout(takeSpeech, 300); });
+  dictate.addEventListener('change', takeSpeech);
+  dictate.addEventListener('input', () => { clearTimeout(dictTimer); dictTimer = setTimeout(takeSpeech, 300); });
 
   let boot = true;                                 // the first placement is instant
   // At a collapsed viewport only a strip of the app is on screen, and spatial
@@ -421,9 +427,9 @@ export function mount(root) {
   const keepInView = (el) => {
     if (!root.ownerDocument.documentElement.classList.contains('calc-collapsed') || !el || !el.scrollIntoView) return;
     try {
-      // The top row and SAY: show the readout too, so ↑ always finds SAY.
+      // The top row (= CLR DEL) and DICTATE: show the readout too, so ↑ always finds DICTATE.
       const idx = [...keys.querySelectorAll('.calc-key')].indexOf(el);
-      const topRow = el === say || (idx >= 0 && idx < 5);
+      const topRow = el === dictate || (idx >= 0 && idx < 3);
       if (topRow) win.scrollTo(0, 0);
       else el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch { /* best effort */ }
@@ -433,10 +439,14 @@ export function mount(root) {
   let lastCtl = null;
   root.addEventListener('focusin', (e) => {
     if (e.target === keys) { (lastCtl || $('calc-five')).focus({ preventScroll: true }); return; }
-    if (e.target.matches('.calc-key') || e.target === say) lastCtl = e.target;
+    if (e.target.matches('.calc-key') || e.target === dictate) lastCtl = e.target;
     placeLight(e.target, boot); keepInView(e.target);
+    if (hinting !== (e.target === dictate)) { hinting = e.target === dictate; render(); }
   });
-  root.addEventListener('focusout', (e) => { if (!root.contains(e.relatedTarget)) light.style.opacity = '0'; });
+  root.addEventListener('focusout', (e) => {
+    if (!root.contains(e.relatedTarget)) light.style.opacity = '0';
+    if (e.target === dictate && e.relatedTarget !== dictate && hinting) { hinting = false; render(); }
+  });
 
   try {
     new ResizeObserver(() => { render(); placeLight(root.ownerDocument.activeElement, true); }).observe(root);

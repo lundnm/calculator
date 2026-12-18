@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Your TI-84, rebuilt in light: swipe and pinch the keys, or just say the math.">
+  <meta name="description" content="A classic calculator, rebuilt in light: swipe and pinch the keys, or dictate the math.">
   <meta name="mrbd-web-app-capable" content="yes">
   <meta name="application-name" content="Calculator">
   <title>Calculator</title>
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="stylesheet" href="status-line.css?v=1">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
-  <!-- One screen: the glass LCD readout (with the SAY chip) on top, the
-       5-column TI-84 keypad below. Native controls; the browser's spatial
-       navigation moves focus. The focus light sits BEHIND everything
-       (z-index 0, pointer-events none), so it never covers a control. -->
+  <!-- One screen: the glass LCD readout (with the DICTATE chip) on top, the
+       5-column keypad below, operators down the left beside the digits.
+       Native controls; the browser's spatial navigation moves focus. The
+       focus light sits BEHIND everything (z-index 0, pointer-events none),
+       so it never covers a control. -->
   <main id="calc-app" class="calc" data-app="calculator">
     <span id="calc-light" class="calc-light" aria-hidden="true"></span>
 
@@ -24,45 +25,52 @@
       <span id="calc-lcd-err" class="calc-lcd-err" aria-hidden="true"></span>
       <div class="calc-lcd-top">
         <p id="calc-hist" class="calc-hist"></p>
-        <!-- SAY: a text field, so selecting it opens the system composer
-             (dictation, handwriting, keyboard). It is always kept empty. -->
-        <input id="calc-say" class="calc-say" type="text" placeholder="SAY" aria-label="Say the math"
-               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <!-- DICTATE: a text field, so selecting it opens the system composer
+             (dictation, handwriting, keyboard). It is always kept empty and
+             transparent; the chip and its label are drawn by the wrapper,
+             behind the field, so nothing covers the control. -->
+        <span class="calc-dictate">
+          <span class="calc-dictate-label" aria-hidden="true">DICTATE</span>
+          <input id="calc-dictate" class="calc-dictate-field" type="text"
+                 placeholder="Speak or write 9 plus 10" aria-label="Dictate" aria-describedby="calc-dictate-hint"
+                 autocomplete="off" autocapitalize="off" spellcheck="false">
+        </span>
+        <span id="calc-dictate-hint" hidden>Speak or write 9 plus 10</span>
       </div>
       <p id="calc-expr" class="calc-expr"><span id="calc-expr-text"></span></p>
       <p id="calc-answer" class="calc-answer" aria-live="polite">0</p>
     </div>
 
     <div id="calc-keys" class="calc-keys" role="group" aria-label="Keypad">
-      <button type="button" class="calc-key is-fn" data-k="CLR" aria-label="clear">CLR</button>
-      <button type="button" class="calc-key is-fn" data-k="DEL" aria-label="delete">DEL</button>
-      <button type="button" class="calc-key" data-k="(">(</button>
-      <button type="button" class="calc-key" data-k=")">)</button>
-      <button type="button" class="calc-key is-op" data-k="÷" aria-label="divide">÷</button>
+      <button type="button" class="calc-key is-op is-eq" data-k="=" aria-label="equals">=</button>
+      <button type="button" class="calc-key is-fn is-wide" data-k="CLR" aria-label="clear">CLR</button>
+      <button type="button" class="calc-key is-fn is-wide" data-k="DEL" aria-label="delete">DEL</button>
 
+      <button type="button" class="calc-key is-op" data-k="+" aria-label="plus">+</button>
       <button type="button" class="calc-key" data-k="7">7</button>
       <button type="button" class="calc-key" data-k="8">8</button>
       <button type="button" class="calc-key" data-k="9">9</button>
-      <button type="button" class="calc-key" data-k="⁻" aria-label="negative">(−)</button>
-      <button type="button" class="calc-key is-op" data-k="×" aria-label="times">×</button>
+      <button type="button" class="calc-key" data-k="(">(</button>
 
+      <button type="button" class="calc-key is-op" data-k="−" aria-label="minus">−</button>
       <button type="button" class="calc-key" data-k="4">4</button>
       <button type="button" class="calc-key" data-k="5" id="calc-five">5</button>
       <button type="button" class="calc-key" data-k="6">6</button>
-      <button type="button" class="calc-key" data-k="%" aria-label="percent">%</button>
-      <button type="button" class="calc-key is-op" data-k="−" aria-label="minus">−</button>
+      <button type="button" class="calc-key" data-k=")">)</button>
 
+      <button type="button" class="calc-key is-op" data-k="×" aria-label="times">×</button>
       <button type="button" class="calc-key" data-k="1">1</button>
       <button type="button" class="calc-key" data-k="2">2</button>
       <button type="button" class="calc-key" data-k="3">3</button>
-      <button type="button" class="calc-key" data-k="." aria-label="point">.</button>
-      <button type="button" class="calc-key is-op" data-k="+" aria-label="plus">+</button>
+      <button type="button" class="calc-key" data-k="%" aria-label="percent">%</button>
 
-      <button type="button" class="calc-key is-zero" data-k="0">0</button>
-      <button type="button" class="calc-key is-op is-eq" data-k="=" aria-label="equals">=</button>
+      <button type="button" class="calc-key is-op" data-k="÷" aria-label="divide">÷</button>
+      <button type="button" class="calc-key is-zero is-wide" data-k="0">0</button>
+      <button type="button" class="calc-key" data-k="." aria-label="point">.</button>
+      <button type="button" class="calc-key" data-k="⁻" aria-label="negative">(−)</button>
     </div>
   </main>
   <script src="status-line.js?v=1" data-key="calculator" defer></script>
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>
